@@ -1,0 +1,73 @@
+# ======================
+# Core Framework
+# ======================
+fastapi==0.115.6
+uvicorn[standard]==0.34.0
+python-multipart==0.0.20
+pydantic==2.10.4
+pydantic-settings==2.7.0
+
+# ======================
+# LangChain / LangGraph
+# ======================
+langgraph==0.2.60
+langchain==0.3.14
+langchain-community==0.3.14
+langchain-core==0.3.29
+langchain-text-splitters==0.3.4
+
+# ======================
+# LLM Providers
+# ======================
+groq==0.15.0
+google-generativeai==0.8.3
+openai==1.59.3
+
+# ======================
+# Vector DB & Embeddings
+# ======================
+chromadb==0.5.23
+sentence-transformers==3.3.1
+
+# ======================
+# Database
+# ======================
+sqlalchemy==2.0.36
+psycopg2-binary==2.9.10
+alembic==1.14.0
+
+# ======================
+# Auth & Security
+# ======================
+python-jose[cryptography]==3.3.0
+passlib[bcrypt]==1.7.4
+bcrypt==4.2.1
+
+# ======================
+# File Processing
+# ======================
+pypdf==5.1.0
+python-docx==1.1.2
+python-pptx==1.0.2
+unstructured==0.16.11
+
+# ======================
+# Frontend
+# ======================
+streamlit==1.41.1
+streamlit-option-menu==0.4.0
+
+# ======================
+# Utils
+# ======================
+python-dotenv==1.0.1
+httpx==0.28.1
+aiofiles==24.1.0
+tenacity==9.0.0
+tiktoken==0.8.0
+
+# ======================
+# Testing & Observability (optional for now)
+# ======================
+pytest==8.3.4
+pytest-asyncio==0.25.0
