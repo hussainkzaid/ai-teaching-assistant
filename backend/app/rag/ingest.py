@@ -1,14 +1,13 @@
-from pathlib import Path
 import re
+from pathlib import Path
 
 import docx
 import fitz  # PyMuPDF
-from pptx import Presentation
-from langchain_core.documents import Document
 from langchain_chroma import Chroma
+from langchain_core.documents import Document
 from langchain_google_genai import GoogleGenerativeAIEmbeddings
 from langchain_text_splitters import RecursiveCharacterTextSplitter
-
+from pptx import Presentation
 
 ROOT_DIR = Path(__file__).resolve().parents[3]
 CHROMA_DIR = str(ROOT_DIR / "chroma_db")
