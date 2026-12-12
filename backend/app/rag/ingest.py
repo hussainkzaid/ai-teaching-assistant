@@ -1,4 +1,5 @@
 import re
+import time
 from pathlib import Path
 
 import docx
@@ -119,8 +120,9 @@ def ingest_file(file_path: str, course_id: str = "db_101") -> dict:
         persist_directory=CHROMA_DIR,
     )
 
-    for i in range(0, len(chunks), 50):
-        vectorstore.add_documents(chunks[i : i + 50])
+    for i in range(0, len(chunks), 20):
+        vectorstore.add_documents(chunks[i : i + 20])
+        time.sleep(13)
 
     return {
         "status": "success",
