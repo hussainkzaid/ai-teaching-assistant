@@ -1,13 +1,14 @@
+"""Document ingestion pipeline for the AI Teaching Assistant.
+
+Author: Ahmed Moataz Saad
+Description: Loads PDF, DOCX, and PPTX course materials, splits them into
+chunks, generates embeddings via Gemini, and stores them in ChromaDB.
+"""
+
 import hashlib
 import re
-import sys
 import time
 from pathlib import Path
-
-# Allow running this file directly from the project root for local testing
-BACKEND_DIR = Path(__file__).resolve().parents[2]
-if str(BACKEND_DIR) not in sys.path:
-    sys.path.insert(0, str(BACKEND_DIR))
 
 import docx
 import fitz  # PyMuPDF
@@ -92,11 +93,15 @@ def _load_pptx(path: Path, course_id: str) -> list[Document]:
 def ingest_file(
     file_path: str,
     course_id: str | int,
-    file_id: str | int | None = None,
+    file_id: str | int,
 ) -> dict:
     clean_course_id = str(course_id).strip()
     if not clean_course_id:
         raise ValueError("course_id is required")
+
+    clean_file_id = str(file_id).strip()
+    if not clean_file_id:
+        raise ValueError("file_id is required")
 
     path = Path(file_path)
     if not path.is_file():
@@ -137,18 +142,15 @@ def ingest_file(
     )
 
     collection_name = get_collection_name(clean_course_id)
-    resolved_file_id = (
-        str(file_id).strip()
-        if file_id is not None and str(file_id).strip()
-        else path.name
-    )
 
     chunk_ids: list[str] = []
     for idx, chunk in enumerate(chunks):
         chunk.metadata["course_id"] = clean_course_id
-        chunk.metadata["file_id"] = resolved_file_id
+        chunk.metadata["file_id"] = clean_file_id
         chunk.metadata["source"] = path.name
-        raw_id = f"{collection_name}:{resolved_file_id}:{chunk.metadata.get('page', 1)}:{idx}"
+        raw_id = (
+            f"{collection_name}:{clean_file_id}:{chunk.metadata.get('page', 1)}:{idx}"
+        )
         chunk_ids.append(hashlib.sha256(raw_id.encode("utf-8")).hexdigest()[:32])
 
     vectorstore = Chroma(
@@ -166,14 +168,9 @@ def ingest_file(
         if i + batch_size < len(chunks):
             time.sleep(13)
 
-    # Clean up any leftover chunks if the file was re-uploaded with fewer pages
+    # Clean up any leftover chunks if the same file_id was re-uploaded with fewer pages
     existing = vectorstore.get(
-        where={
-            "$and": [
-                {"course_id": clean_course_id},
-                {"$or": [{"file_id": resolved_file_id}, {"source": path.name}]},
-            ]
-        },
+        where={"$and": [{"course_id": clean_course_id}, {"file_id": clean_file_id}]},
         include=[],
     )
     new_ids = set(chunk_ids)
@@ -184,7 +181,7 @@ def ingest_file(
     return {
         "status": "success",
         "file": path.name,
-        "file_id": resolved_file_id,
+        "file_id": clean_file_id,
         "course_id": clean_course_id,
         "collection": collection_name,
         "chunks_added": len(chunks),
@@ -196,4 +193,4 @@ if __name__ == "__main__":
     for file in sorted(data_dir.iterdir()):
         if file.is_file() and file.suffix.lower() in SUPPORTED_EXTENSIONS:
             print(f"Processing {file.name}...")
-            print(ingest_file(str(file), course_id="db_101"))
+            print(ingest_file(str(file), course_id="db_101", file_id=file.name))
