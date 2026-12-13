@@ -1,6 +1,7 @@
-from pydantic_settings import BaseSettings
 from functools import lru_cache
 from typing import Optional
+
+from pydantic_settings import BaseSettings
 
 
 class Settings(BaseSettings):
@@ -11,7 +12,9 @@ class Settings(BaseSettings):
     SECRET_KEY: str = "change-me-in-production"
 
     # Database
-    DATABASE_URL: str = "postgresql://postgres:password@localhost:5432/ai_teaching_assistant"
+    DATABASE_URL: str = (
+        "postgresql://postgres:password@localhost:5432/ai_teaching_assistant"
+    )
 
     # JWT
     JWT_SECRET_KEY: str = "change-me-jwt-secret"
@@ -26,7 +29,7 @@ class Settings(BaseSettings):
     DEFAULT_LLM_PROVIDER: str = "groq"
 
     # Embeddings
-    EMBEDDING_MODEL: str = "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2"
+    EMBEDDING_MODEL: str = "models/gemini-embedding-001"
 
     # Chroma
     CHROMA_PERSIST_DIRECTORY: str = "./chroma_db"
