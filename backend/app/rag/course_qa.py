@@ -8,15 +8,12 @@ TODO:
 - say 'not found' when the material does not cover it
 """
 
-"""LangChain grounded Q&A; no Streamlit dependency."""
 import re
-from functools import lru_cache
 from typing import Callable
 
 from langchain_core.language_models.chat_models import BaseChatModel
-from langchain_groq import ChatGroq
 
-
+from app.agents.llm import LLMConfigError, get_llm
 
 from .prompts import QA_PROMPT
 from .retrieve import retrieve
@@ -28,19 +25,12 @@ INSUFFICIENT = "I could not find sufficient information in the approved course m
 class LLMProviderError(RuntimeError):
     pass
 
-@lru_cache(maxsize=1)
 def _llm() -> BaseChatModel:
-    # No default model identifier is invented. Set GROQ_MODEL in .env.
-    import os
-    from dotenv import load_dotenv
-    from .ingest import ROOT_DIR
-    load_dotenv(ROOT_DIR / ".env")
-    model = os.getenv("GROQ_MODEL")
-    if not model:
-        raise LLMProviderError("GROQ_MODEL must be configured")
-    if not os.getenv("GROQ_API_KEY"):
-        raise LLMProviderError("GROQ_API_KEY must be configured")
-    return ChatGroq(model=model, temperature=0)
+    """The project's shared model (provider and model name come from .env)."""
+    try:
+        return get_llm("qa")
+    except LLMConfigError as exc:
+        raise LLMProviderError(str(exc)) from exc
 
 def _insufficient(course_id: str, count: int) -> QAResponse:
     return QAResponse(answer=INSUFFICIENT, citations=[], status="insufficient_evidence",
@@ -83,4 +73,3 @@ def answer_question(question: str, course_id: str, k: int = 5,
                  for n in mentioned]
     return QAResponse(answer=text, citations=citations, status="answered",
                       course_id=course_id, retrieved_chunks_count=len(chunks))
-        

@@ -140,12 +140,12 @@ def _default_llm():
 def _default_retriever() -> Retriever:
     """Role 5's retrieve(), used when the caller passes no retriever."""
     try:
-        from ..rag.retrieve import retrieve
+        from ..rag.retrieve import retrieve_documents
     except ImportError as err:
         raise ContentGenerationError(
-            "no retriever was passed and app.rag.retrieve.retrieve is not available yet"
+            "no retriever was passed and app.rag.retrieve.retrieve_documents is not available yet"
         ) from err
-    return retrieve
+    return retrieve_documents
 
 
 def grading_keys(draft: ContentDraft) -> list[GradingKey]:
