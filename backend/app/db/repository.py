@@ -80,11 +80,22 @@ def list_audit(db: Session, entity_type: str | None = None, entity_id: int | Non
 # ---------------------------------------------------------------------------
 # Users and courses
 # ---------------------------------------------------------------------------
-def create_user(db: Session, full_name: str, email: str, password_hash: str) -> User:
-    email = email.strip().lower()
-    if get_user_by_email(db, email):
-        raise RepositoryError(f"User with email {email} already exists")
-    user = User(full_name=full_name, email=email, password_hash=password_hash)
+def create_user(
+    db: Session,
+    username: str,
+    full_name: str,
+    password_hash: str,
+    role: str = "student",
+    email: str | None = None,
+) -> User:
+    username = username.strip().lower()
+    if get_user_by_username(db, username):
+        raise RepositoryError(f"Username {username} is already taken")
+    if email:
+        email = email.strip().lower()
+        if get_user_by_email(db, email):
+            raise RepositoryError(f"User with email {email} already exists")
+    user = User(username=username, full_name=full_name, password_hash=password_hash, role=role, email=email or None)
     db.add(user)
     db.flush()
     return user
@@ -94,8 +105,16 @@ def get_user(db: Session, user_id: int) -> User | None:
     return db.get(User, user_id)
 
 
+def get_user_by_username(db: Session, username: str) -> User | None:
+    return db.scalar(select(User).where(User.username == username.strip().lower()))
+
+
 def get_user_by_email(db: Session, email: str) -> User | None:
     return db.scalar(select(User).where(User.email == email.strip().lower()))
+
+
+def list_courses(db: Session) -> Sequence[Course]:
+    return db.scalars(select(Course).order_by(Course.code)).all()
 
 
 def create_course(db: Session, code: str, name: str) -> Course:
@@ -288,6 +307,8 @@ def save_draft(
     difficulty: str = "mixed",
     topics: list[str] | None = None,
     generated_by_ai: bool = True,
+    topic: str | None = None,
+    meta: dict[str, Any] | None = None,
 ) -> Assessment:
     """Save an AI draft (from Role 6's DraftQuiz, converted to dicts by the API layer).
 
@@ -304,6 +325,8 @@ def save_draft(
         topics=topics,
         generated_by_ai=generated_by_ai,
         status="draft",
+        topic=topic,
+        meta=meta,
     )
     for i, q in enumerate(questions, start=1):
         assessment.questions.append(_question_from_dict(q, position=i))
@@ -349,7 +372,7 @@ def list_published_for_student(db: Session, course_id: int) -> Sequence[Assessme
 
 
 def update_draft_questions(db: Session, assessment_id: int, actor_id: int, questions: Iterable[dict[str, Any]]) -> Assessment:
-    """Reviewer edits a draft: replaces all its questions."""
+    """Reviewer edits a draft: replaces all its questions (and the title, if given)."""
     a = _get_assessment_or_fail(db, assessment_id)
     if a.status != "draft":
         raise RepositoryError(f"Only drafts can be edited (status is {a.status})")
@@ -388,6 +411,7 @@ def reject_assessment(db: Session, assessment_id: int, actor_id: int, reason: st
     if a.status not in ("draft", "approved"):
         raise RepositoryError(f"Cannot reject an assessment with status {a.status}")
     a.status = "rejected"
+    a.reject_reason = reason
     log_action(db, actor_id, "assessment.reject", "assessment", a.id, {"reason": reason} if reason else None)
     return a
 
@@ -431,11 +455,12 @@ def save_presentation_draft(
     topic: str,
     slides: Iterable[dict[str, Any]],
     generated_by_ai: bool = True,
+    meta: dict[str, Any] | None = None,
 ) -> Presentation:
     """Save an AI slide draft (from Role 6's PresentationDraft). Each slide dict: title, bullets,
     and optionally speaker_notes, sources. Slides are numbered in the order given."""
     p = Presentation(course_id=course_id, created_by=created_by, title=title, topic=topic,
-                     generated_by_ai=generated_by_ai, status="draft")
+                     generated_by_ai=generated_by_ai, status="draft", meta=meta)
     for i, s in enumerate(slides, start=1):
         p.slides.append(_slide_from_dict(s, i))
     if not p.slides:
@@ -495,6 +520,7 @@ def reject_presentation(db: Session, presentation_id: int, actor_id: int, reason
     if p.status != "draft":
         raise RepositoryError(f"Only drafts can be rejected (status is {p.status})")
     p.status = "rejected"
+    p.reject_reason = reason
     log_action(db, actor_id, "presentation.reject", "presentation", p.id, {"reason": reason} if reason else None)
     return p
 

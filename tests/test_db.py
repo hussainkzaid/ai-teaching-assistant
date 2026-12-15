@@ -39,9 +39,9 @@ def db():
 
 @pytest.fixture()
 def world(db):
-    doctor = repo.create_user(db, "Doc", "doc@x.io", "h")
-    ta = repo.create_user(db, "TA", "ta@x.io", "h")
-    student = repo.create_user(db, "Stu", "stu@x.io", "h")
+    doctor = repo.create_user(db, "doc", "Doc", "h", role="doctor")
+    ta = repo.create_user(db, "ta", "TA", "h", role="ta")
+    student = repo.create_user(db, "stu", "Stu", "h")
     course = repo.create_course(db, "db101", "Databases")
     repo.add_member(db, course.id, doctor.id, "doctor")
     repo.add_member(db, course.id, ta.id, "ta")
@@ -59,15 +59,23 @@ def test_roles_are_per_course(db, world):
     assert {role for _, role in repo.list_user_courses(db, s.id)} == {"student", "ta"}
 
 
-def test_duplicate_email_rejected(db, world):
+def test_duplicate_username_rejected(db, world):
     with pytest.raises(repo.RepositoryError):
-        repo.create_user(db, "Again", "DOC@x.io", "h")
+        repo.create_user(db, "DOC", "Again", "h")
+    assert repo.get_user_by_username(db, " Doc ").full_name == "Doc"
 
 
 def test_invalid_role_rejected_by_db(db, world):
     db.add(models.CourseMember(course_id=world["course"].id, user_id=world["doctor"].id, role="admin"))
     with pytest.raises(IntegrityError):
         db.flush()
+
+
+def test_reject_keeps_reason(db, world):
+    a = repo.save_draft(db, world["course"].id, world["doctor"].id, "assignment", "A1", QUESTIONS,
+                        topic="Keys", meta={"warnings": ["check Q2"]})
+    repo.reject_assessment(db, a.id, world["ta"].id, "too easy")
+    assert a.status == "rejected" and a.reject_reason == "too easy" and a.meta["warnings"] == ["check Q2"]
 
 
 def test_draft_must_be_approved_before_publish(db, world):

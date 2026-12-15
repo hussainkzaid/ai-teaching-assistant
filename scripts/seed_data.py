@@ -36,11 +36,11 @@ from app.db.session import get_sessionmaker  # noqa: E402
 
 SEED_PASSWORD = os.getenv("SEED_PASSWORD", "ChangeMe123!")
 
-USERS = [
-    ("Dr. Sara Ahmed", "doctor@demo.local", "doctor"),
-    ("Omar Hassan (TA)", "ta@demo.local", "ta"),
-    ("Student One", "student1@demo.local", "student"),
-    ("Student Two", "student2@demo.local", "student"),
+USERS = [  # (username, full name, role)
+    ("doctor", "Dr. Sara Ahmed", "doctor"),
+    ("ta", "Omar Hassan", "ta"),
+    ("student1", "Student One", "student"),
+    ("student2", "Student Two", "student"),
 ]
 
 COURSE = ("DB101", "Introduction to Databases")
@@ -107,13 +107,14 @@ def main() -> None:
     SessionLocal = get_sessionmaker()
     with SessionLocal() as db:
         users = {}
-        for full_name, email, role in USERS:
-            user = repo.get_user_by_email(db, email) or repo.create_user(db, full_name, email, hash_password(SEED_PASSWORD))
-            users[role if role != "student" else email] = user
+        for username, full_name, role in USERS:
+            user = repo.get_user_by_username(db, username) or repo.create_user(
+                db, username, full_name, hash_password(SEED_PASSWORD), role=role)
+            users[username] = user
 
         course = db.scalar(select(Course).where(Course.code == COURSE[0])) or repo.create_course(db, *COURSE)
-        for full_name, email, role in USERS:
-            repo.add_member(db, course.id, repo.get_user_by_email(db, email).id, role)
+        for username, _, role in USERS:
+            repo.add_member(db, course.id, users[username].id, role)
 
         doctor = users["doctor"]
         dataset = next((d for d in repo.list_sql_datasets(db, course.id) if d.name == DATASET_NAME), None) \
@@ -130,7 +131,7 @@ def main() -> None:
             print(f"Created draft quiz #{draft.id} (status: draft, waiting for review)")
 
         db.commit()
-        print(f"Seeded course {course.code} with {len(USERS)} users. Password for all: SEED_PASSWORD")
+        print(f"Seeded course {course.code} with users {[u[0] for u in USERS]}. Password for all: SEED_PASSWORD")
 
 
 if __name__ == "__main__":

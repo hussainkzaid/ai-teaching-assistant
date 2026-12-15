@@ -30,14 +30,14 @@ erDiagram
 | `courses` | One row per course |
 | `course_members` | Who is in which course, and their role there: `doctor`, `ta` or `student` |
 | `course_files` | Uploaded material. `status` goes `uploaded → processing → ready` (or `failed`), set by RAG ingest |
-| `assessments` | Quiz, exam or task. `status`: `draft → approved → published`, or `rejected` |
+| `assessments` | Quiz, exam or assignment. `status`: `draft → approved → published`, or `rejected` |
 | `sql_datasets` | The course's practice database (CREATE TABLE + INSERT), written once by the doctor/TA. Every SQL question runs on one |
 | `questions` | Questions of an assessment, with answer key, rubric, max score and sources |
 | `submissions` | One per student per assessment. `status`: `submitted → graded → released` |
 | `answers` | The student's answer to each question |
 | `proposed_grades` | AI suggestions. Never shown to students |
 | `approved_grades` | The human-approved grade. The only grade a student sees, after release |
-| `presentations` | AI lecture-slide drafts for the doctor. `status`: `draft → approved`, or `rejected`. Not shown to students |
+| `presentations` | AI lecture-slide drafts for the doctor. `status`: `draft → approved`, or `rejected`. Approved slides are shown to the course's students |
 | `slides` | Slides of a presentation: number, title, bullets, speaker notes, sources |
 | `audit_log` | Every approve / edit / reject / publish / release, with who and when |
 
@@ -55,7 +55,7 @@ the API layer saves it.
 
 | Use case | Function |
 |---|---|
-| Login | `get_user_by_email` |
+| Login | `get_user_by_username` |
 | Check access to a course | `get_member_role` |
 | Upload a file | `add_course_file`, then `set_file_status` from ingest |
 | Save AI draft | `save_draft` |

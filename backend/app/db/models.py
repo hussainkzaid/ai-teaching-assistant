@@ -42,7 +42,7 @@ from app.db.session import Base
 # ---------------------------------------------------------------------------
 MEMBER_ROLES = ("doctor", "ta", "student")
 FILE_STATUSES = ("uploaded", "processing", "ready", "failed")
-ASSESSMENT_KINDS = ("quiz", "exam", "task")
+ASSESSMENT_KINDS = ("quiz", "exam", "assignment")  # same names as Role 6 schemas
 DIFFICULTIES = ("easy", "medium", "hard", "mixed")
 ASSESSMENT_STATUSES = ("draft", "approved", "published", "rejected")
 QUESTION_TYPES = ("mcq", "true_false", "short_answer", "essay", "sql")
@@ -65,10 +65,15 @@ def _now() -> Any:
 # ---------------------------------------------------------------------------
 class User(Base):
     __tablename__ = "users"
+    __table_args__ = (CheckConstraint(_in("role", MEMBER_ROLES), name="role"),)
 
     id: Mapped[int] = mapped_column(primary_key=True)
+    username: Mapped[str] = mapped_column(String(50), unique=True, index=True)  # used to log in
     full_name: Mapped[str] = mapped_column(String(120))
-    email: Mapped[str] = mapped_column(String(255), unique=True, index=True)
+    # Account type chosen at signup (doctor / TA need an invite code). Which courses a user is in,
+    # and their role inside each one, is in course_members.
+    role: Mapped[str] = mapped_column(String(20), default="student", server_default="student")
+    email: Mapped[str | None] = mapped_column(String(255), unique=True)
     password_hash: Mapped[str] = mapped_column(String(255))
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, server_default=true())
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=_now())
@@ -179,6 +184,9 @@ class Assessment(Base):
     approved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     published_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     due_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    topic: Mapped[str | None] = mapped_column(String(200))
+    reject_reason: Mapped[str | None] = mapped_column(Text)
+    meta: Mapped[dict | None] = mapped_column(JSON)  # generation details kept for the reviewer: warnings, request
 
     course: Mapped[Course] = relationship(back_populates="assessments")
     questions: Mapped[list[Question]] = relationship(
@@ -298,8 +306,8 @@ class ApprovedGrade(Base):
 # Lecture slides (presentation drafts for the doctor)
 # ---------------------------------------------------------------------------
 class Presentation(Base):
-    """AI-generated lecture slides for the doctor. Stays a draft until a doctor or TA approves it.
-    Not shown to students."""
+    """AI-generated lecture slides. Stays a draft until a doctor or TA approves it;
+    approved slides are shown to the course's students."""
 
     __tablename__ = "presentations"
     __table_args__ = (
@@ -317,6 +325,8 @@ class Presentation(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=_now())
     approved_by: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
     approved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    reject_reason: Mapped[str | None] = mapped_column(Text)
+    meta: Mapped[dict | None] = mapped_column(JSON)  # warnings, request
 
     course: Mapped[Course] = relationship(back_populates="presentations")
     slides: Mapped[list[Slide]] = relationship(

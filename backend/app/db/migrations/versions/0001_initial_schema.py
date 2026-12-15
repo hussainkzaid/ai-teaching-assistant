@@ -23,14 +23,18 @@ def upgrade() -> None:
     op.create_table(
         "users",
         sa.Column("id", sa.Integer(), nullable=False),
+        sa.Column("username", sa.String(50), nullable=False),
         sa.Column("full_name", sa.String(120), nullable=False),
-        sa.Column("email", sa.String(255), nullable=False),
+        sa.Column("role", sa.String(20), nullable=False, server_default="student"),
+        sa.Column("email", sa.String(255), nullable=True),
         sa.Column("password_hash", sa.String(255), nullable=False),
         sa.Column("is_active", sa.Boolean(), nullable=False, server_default=sa.true()),
         sa.Column("created_at", sa.DateTime(timezone=True), nullable=False, server_default=_now()),
         sa.PrimaryKeyConstraint("id", name="pk_users"),
+        sa.UniqueConstraint("email", name="uq_users_email"),
+        sa.CheckConstraint("role IN ('doctor', 'ta', 'student')", name="ck_users_role"),
     )
-    op.create_index("ix_users_email", "users", ["email"], unique=True)
+    op.create_index("ix_users_username", "users", ["username"], unique=True)
 
     op.create_table(
         "courses",
@@ -111,8 +115,11 @@ def upgrade() -> None:
         sa.Column("approved_at", sa.DateTime(timezone=True), nullable=True),
         sa.Column("published_at", sa.DateTime(timezone=True), nullable=True),
         sa.Column("due_at", sa.DateTime(timezone=True), nullable=True),
+        sa.Column("topic", sa.String(200), nullable=True),
+        sa.Column("reject_reason", sa.Text(), nullable=True),
+        sa.Column("meta", sa.JSON(), nullable=True),
         sa.PrimaryKeyConstraint("id", name="pk_assessments"),
-        sa.CheckConstraint("kind IN ('quiz', 'exam', 'task')", name="ck_assessments_kind"),
+        sa.CheckConstraint("kind IN ('quiz', 'exam', 'assignment')", name="ck_assessments_kind"),
         sa.CheckConstraint("difficulty IN ('easy', 'medium', 'hard', 'mixed')", name="ck_assessments_difficulty"),
         sa.CheckConstraint("status IN ('draft', 'approved', 'published', 'rejected')", name="ck_assessments_status"),
         sa.CheckConstraint("status <> 'published' OR approved_by IS NOT NULL",
@@ -228,6 +235,8 @@ def upgrade() -> None:
         sa.Column("approved_by", sa.Integer(), sa.ForeignKey("users.id", ondelete="SET NULL",
                   name="fk_presentations_approved_by_users"), nullable=True),
         sa.Column("approved_at", sa.DateTime(timezone=True), nullable=True),
+        sa.Column("reject_reason", sa.Text(), nullable=True),
+        sa.Column("meta", sa.JSON(), nullable=True),
         sa.PrimaryKeyConstraint("id", name="pk_presentations"),
         sa.CheckConstraint("status IN ('draft', 'approved', 'rejected')", name="ck_presentations_status"),
         sa.CheckConstraint("status <> 'approved' OR approved_by IS NOT NULL",
