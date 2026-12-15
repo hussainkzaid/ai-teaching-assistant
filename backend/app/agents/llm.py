@@ -31,6 +31,34 @@ def _need(key: str | None, name: str) -> str:
     return key
 
 
+@lru_cache(maxsize=1)
+def _groq_class():
+    """ChatGroq whose structured output uses Groq's JSON-schema mode first.
+
+    With tool calling, models such as openai/gpt-oss sometimes call a tool with a made-up name
+    (e.g. "generateDraft" for the GeneratedDraft schema) and Groq rejects the request with
+    "tool_use_failed". JSON-schema mode has no tool name to get wrong. If a model or schema is not
+    supported by that mode, the call falls back to tool calling.
+    Callers keep using llm.with_structured_output(Schema) as before.
+    """
+    from langchain_groq import ChatGroq
+
+    class ProjectChatGroq(ChatGroq):
+        def with_structured_output(self, schema=None, *, method=None, include_raw=False, **kwargs):
+            parent = super()
+            if method is not None:
+                return parent.with_structured_output(schema, method=method, include_raw=include_raw, **kwargs)
+            tools = parent.with_structured_output(schema, method="function_calling", include_raw=include_raw, **kwargs)
+            try:
+                json_schema = parent.with_structured_output(schema, method="json_schema",
+                                                            include_raw=include_raw, **kwargs)
+            except (ValueError, TypeError):  # langchain-groq older than 0.3.8
+                return tools
+            return json_schema.with_fallbacks([tools])
+
+    return ProjectChatGroq
+
+
 @lru_cache(maxsize=16)
 def get_llm(purpose: str = "generation", provider: str | None = None):
     provider = (provider or settings.DEFAULT_LLM_PROVIDER).lower()
@@ -38,10 +66,8 @@ def get_llm(purpose: str = "generation", provider: str | None = None):
     retries, timeout = settings.LLM_MAX_RETRIES, settings.LLM_TIMEOUT_SECONDS
     try:
         if provider == "groq":
-            from langchain_groq import ChatGroq
-
-            return ChatGroq(model=settings.GROQ_MODEL, temperature=temperature, max_retries=retries,
-                            timeout=timeout, api_key=_need(settings.GROQ_API_KEY, "GROQ_API_KEY"))
+            return _groq_class()(model=settings.GROQ_MODEL, temperature=temperature, max_retries=retries,
+                                 timeout=timeout, api_key=_need(settings.GROQ_API_KEY, "GROQ_API_KEY"))
         if provider in ("gemini", "google"):
             from langchain_google_genai import ChatGoogleGenerativeAI
 
