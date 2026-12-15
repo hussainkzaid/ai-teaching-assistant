@@ -7,6 +7,13 @@ import streamlit as st
 from api_client import ApiError
 from ui import chips, page_link, require_login, section, setup_page
 
+
+def gen_error(err: ApiError) -> str:
+    if "No course material" in str(err):
+        return "مفيش ملفات جاهزة للمادة دي. ارفع ملفات المادة من صفحة «ملفات المادة» واستنى لحد ما تبقى جاهزة."
+    return f"فشل التوليد: {err}"
+
+
 setup_page("إنشاء محتوى", "✍️")
 api = require_login(("doctor", "ta"))
 
@@ -93,7 +100,7 @@ with tab_quiz:
                 with st.spinner("بنجهّز المسودة من ملفات المادة..."):
                     st.session_state["last_record"] = api.generate_content(payload)
             except ApiError as err:
-                st.error(f"فشل التوليد: {err}")
+                st.error(gen_error(err))
 
     rec = st.session_state.get("last_record")
     if rec and rec["kind"] == "content":
@@ -124,7 +131,7 @@ with tab_pres:
                 with st.spinner("بنجهّز العرض من ملفات المادة..."):
                     st.session_state["last_presentation"] = api.generate_presentation(payload)
             except ApiError as err:
-                st.error(f"فشل التوليد: {err}")
+                st.error(gen_error(err))
 
     rec = st.session_state.get("last_presentation")
     if rec:

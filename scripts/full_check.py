@@ -209,6 +209,9 @@ step("my submissions after grading", stu.my_submissions)
 step("stats after", doc.stats)
 if up:
     step("delete file", doc.delete_file, up["id"])
+step("the course's other files are still searchable", doc.generate_content, {
+    "course_id": cid, "topic": "primary key", "content_type": "quiz", "difficulty": "easy",
+    "num_questions": 2, "question_types": ["mcq"], "points_per_question": 1.0, "language": "en"})
 
 # ------------------------------------------------------------------ every page, per role (Streamlit AppTest)
 from streamlit.testing.v1 import AppTest  # noqa: E402

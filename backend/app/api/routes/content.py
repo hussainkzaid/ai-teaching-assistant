@@ -19,6 +19,10 @@ from app.services.content import (
 router = APIRouter(prefix="/content", tags=["content"])
 
 def _generation_failed(exc: WorkflowError) -> HTTPException:
+  if "NoContextError" in str(exc) or "no course material" in str(exc):
+    # not a server failure: the course has no indexed files yet (or none ready)
+    return HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                         detail="No course material found. Upload the course files first and wait until they are ready.")
   return HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=f"Generation failed, try again. ({exc})")
 
 @router.post(
