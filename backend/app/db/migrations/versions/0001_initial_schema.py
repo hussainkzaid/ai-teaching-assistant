@@ -78,6 +78,21 @@ def upgrade() -> None:
     op.create_index("ix_course_files_course_id", "course_files", ["course_id"])
 
     op.create_table(
+        "sql_datasets",
+        sa.Column("id", sa.Integer(), nullable=False),
+        sa.Column("course_id", sa.Integer(), sa.ForeignKey("courses.id", ondelete="CASCADE",
+                  name="fk_sql_datasets_course_id_courses"), nullable=False),
+        sa.Column("name", sa.String(120), nullable=False),
+        sa.Column("setup_sql", sa.Text(), nullable=False),
+        sa.Column("created_by", sa.Integer(), sa.ForeignKey("users.id", ondelete="SET NULL",
+                  name="fk_sql_datasets_created_by_users"), nullable=True),
+        sa.Column("created_at", sa.DateTime(timezone=True), nullable=False, server_default=_now()),
+        sa.PrimaryKeyConstraint("id", name="pk_sql_datasets"),
+        sa.UniqueConstraint("course_id", "name", name="uq_sql_datasets_course_name"),
+    )
+    op.create_index("ix_sql_datasets_course_id", "sql_datasets", ["course_id"])
+
+    op.create_table(
         "assessments",
         sa.Column("id", sa.Integer(), nullable=False),
         sa.Column("course_id", sa.Integer(), sa.ForeignKey("courses.id", ondelete="CASCADE",
@@ -120,14 +135,18 @@ def upgrade() -> None:
         sa.Column("rubric", sa.JSON(), nullable=True),
         sa.Column("max_score", sa.Numeric(6, 2), nullable=False, server_default="1"),
         sa.Column("sources", sa.JSON(), nullable=True),
-        sa.Column("sql_schema", sa.Text(), nullable=True),
+        sa.Column("sql_dataset_id", sa.Integer(), sa.ForeignKey("sql_datasets.id", ondelete="RESTRICT",
+                  name="fk_questions_sql_dataset_id_sql_datasets"), nullable=True),
+        sa.Column("sql_expected_rows", sa.JSON(), nullable=True),
         sa.PrimaryKeyConstraint("id", name="pk_questions"),
         sa.UniqueConstraint("assessment_id", "position", name="uq_questions_assessment_position"),
         sa.CheckConstraint("qtype IN ('mcq', 'true_false', 'short_answer', 'essay', 'sql')", name="ck_questions_qtype"),
         sa.CheckConstraint("difficulty IN ('easy', 'medium', 'hard', 'mixed')", name="ck_questions_difficulty"),
         sa.CheckConstraint("max_score > 0", name="ck_questions_max_score_positive"),
+        sa.CheckConstraint("qtype <> 'sql' OR sql_dataset_id IS NOT NULL", name="ck_questions_sql_needs_dataset"),
     )
     op.create_index("ix_questions_assessment_id", "questions", ["assessment_id"])
+    op.create_index("ix_questions_sql_dataset_id", "questions", ["sql_dataset_id"])
 
     op.create_table(
         "submissions",
@@ -259,6 +278,7 @@ def downgrade() -> None:
         "answers",
         "submissions",
         "questions",
+        "sql_datasets",
         "assessments",
         "course_files",
         "course_members",

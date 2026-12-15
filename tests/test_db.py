@@ -176,3 +176,48 @@ def test_db_blocks_approved_presentation_without_approver(db, world):
     p.status = "approved"
     with pytest.raises(IntegrityError):
         db.flush()
+
+
+DATASET_SQL = """
+CREATE TABLE students (id INTEGER PRIMARY KEY, name TEXT, gpa REAL);
+INSERT INTO students VALUES (1, 'Ali', 3.4), (2, 'Mona', 2.8), (3, 'Youssef', 3.9);
+"""
+
+
+def _sql_question(dataset_id, answer="SELECT name FROM students WHERE gpa > 3 ORDER BY name"):
+    return {"qtype": "sql", "prompt": "Students above 3", "answer_key": answer, "max_score": 3, "sql_dataset_id": dataset_id}
+
+
+def test_dataset_must_run(db, world):
+    with pytest.raises(repo.RepositoryError):
+        repo.create_sql_dataset(db, world["course"].id, world["doctor"].id, "Broken", "CREATE TABL oops;")
+    ds = repo.create_sql_dataset(db, world["course"].id, world["doctor"].id, "University", DATASET_SQL)
+    ddl = repo.get_sql_schema_ddl(ds)
+    assert "CREATE TABLE students" in ddl and "INSERT" not in ddl
+
+
+def test_approve_freezes_expected_rows(db, world):
+    c, d = world["course"], world["doctor"]
+    ds = repo.create_sql_dataset(db, c.id, d.id, "University", DATASET_SQL)
+    a = repo.save_draft(db, c.id, d.id, "quiz", "SQL", [_sql_question(ds.id)])
+    assert a.questions[0].sql_expected_rows is None
+    repo.approve_assessment(db, a.id, d.id)
+    q = a.questions[0]
+    assert q.sql_expected_rows == [["Ali"], ["Youssef"]]
+    case = repo.get_sql_test_case(db, q.id)
+    assert case["expected_rows"] == [["Ali"], ["Youssef"]] and case["ordered"] is True
+    assert "CREATE TABLE students" in case["setup_sql"]
+
+
+def test_approve_refuses_broken_model_answer(db, world):
+    c, d = world["course"], world["doctor"]
+    ds = repo.create_sql_dataset(db, c.id, d.id, "University", DATASET_SQL)
+    a = repo.save_draft(db, c.id, d.id, "quiz", "SQL", [_sql_question(ds.id, "SELECT nam FROM students")])
+    with pytest.raises(repo.RepositoryError):
+        repo.approve_assessment(db, a.id, d.id)
+    assert a.status == "draft"
+
+
+def test_db_requires_dataset_for_sql_question(db, world):
+    with pytest.raises(IntegrityError):
+        repo.save_draft(db, world["course"].id, world["doctor"].id, "quiz", "SQL", [_sql_question(None)])

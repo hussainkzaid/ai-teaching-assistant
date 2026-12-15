@@ -19,6 +19,8 @@ erDiagram
     answers ||--o| approved_grades : "human approves"
     users ||--o{ audit_log : "acts"
     courses ||--o{ presentations : "has"
+    courses ||--o{ sql_datasets : "has"
+    sql_datasets ||--o{ questions : "SQL questions run on"
     presentations ||--o{ slides : "contains"
 ```
 
@@ -29,6 +31,7 @@ erDiagram
 | `course_members` | Who is in which course, and their role there: `doctor`, `ta` or `student` |
 | `course_files` | Uploaded material. `status` goes `uploaded → processing → ready` (or `failed`), set by RAG ingest |
 | `assessments` | Quiz, exam or task. `status`: `draft → approved → published`, or `rejected` |
+| `sql_datasets` | The course's practice database (CREATE TABLE + INSERT), written once by the doctor/TA. Every SQL question runs on one |
 | `questions` | Questions of an assessment, with answer key, rubric, max score and sources |
 | `submissions` | One per student per assessment. `status`: `submitted → graded → released` |
 | `answers` | The student's answer to each question |
@@ -58,6 +61,9 @@ the API layer saves it.
 | Save AI draft | `save_draft` |
 | Review a draft | `update_draft_questions`, `approve_assessment`, `reject_assessment` |
 | Publish | `publish_assessment` |
+| Save the course's SQL practice database | `create_sql_dataset` (the script is test-run first) |
+| Tables to give the model when generating SQL questions | `get_sql_schema_ddl` → Role 6's `sql_schema_ddl` |
+| Test case for grading a SQL answer | `get_sql_test_case` → build Role 7's `SQLTestCase` |
 | Save AI slide draft | `save_presentation_draft` |
 | Review slides | `update_presentation_slides`, `approve_presentation`, `reject_presentation` |
 | Student submits | `submit_answers` |
@@ -69,3 +75,10 @@ the API layer saves it.
 
 Repository functions don't commit. `get_session()` commits once at the end of each request.
 They raise `RepositoryError` when a request breaks a data rule; map it to HTTP 400/409.
+
+## SQL questions
+
+1. The doctor/TA writes the course dataset once (`create_sql_dataset`).
+2. Role 6 generates SQL questions using `get_sql_schema_ddl(dataset)`; each SQL question is saved with `sql_dataset_id`.
+3. When the quiz is **approved**, `approve_assessment` runs every SQL `answer_key` on its dataset and stores the result in `questions.sql_expected_rows`. If a model answer doesn't run, approval is refused.
+4. When grading, the API calls `get_sql_test_case(question_id)` and passes it to Role 7's `SQLJudge` as an `SQLTestCase`. Student queries only ever run in Role 7's sandbox.

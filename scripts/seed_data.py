@@ -1,7 +1,7 @@
 """Seed data
 
 Owner: Role 4 - Database / Data
-Does: Create a sample course, users, and data for the demo.
+Does: Create a sample course, users, a practice SQL dataset, and a draft quiz for the demo.
 
 Run from the repo root, after `alembic upgrade head`:
 
@@ -45,6 +45,17 @@ USERS = [
 
 COURSE = ("DB101", "Introduction to Databases")
 
+# The course's practice database. Every SQL question in the course runs on it.
+DATASET_NAME = "University"
+DATASET_SQL = """
+CREATE TABLE students (id INTEGER PRIMARY KEY, name TEXT NOT NULL, gpa REAL, department TEXT);
+CREATE TABLE courses (id INTEGER PRIMARY KEY, code TEXT NOT NULL, title TEXT NOT NULL, credits INTEGER);
+CREATE TABLE enrollments (student_id INTEGER REFERENCES students(id), course_id INTEGER REFERENCES courses(id), grade TEXT);
+INSERT INTO students VALUES (1, 'Ali', 3.4, 'CS'), (2, 'Mona', 2.8, 'IS'), (3, 'Youssef', 3.9, 'CS'), (4, 'Sara', 3.1, 'IT');
+INSERT INTO courses VALUES (1, 'DB101', 'Databases', 3), (2, 'AI201', 'Artificial Intelligence', 3), (3, 'NW110', 'Networks', 2);
+INSERT INTO enrollments VALUES (1, 1, 'A'), (1, 2, 'B'), (2, 1, 'C'), (3, 1, 'A'), (3, 2, 'A'), (4, 3, 'B');
+"""
+
 DEMO_QUIZ = [
     {
         "qtype": "mcq",
@@ -73,10 +84,6 @@ DEMO_QUIZ = [
         "difficulty": "medium",
         "prompt": "List the names of students with a GPA above 3.0, ordered by name.",
         "answer_key": "SELECT name FROM students WHERE gpa > 3.0 ORDER BY name;",
-        "sql_schema": (
-            "CREATE TABLE students (id INTEGER PRIMARY KEY, name TEXT, gpa REAL);\n"
-            "INSERT INTO students VALUES (1,'Ali',3.4),(2,'Mona',2.8),(3,'Youssef',3.9);"
-        ),
         "max_score": 3,
     },
 ]
@@ -108,8 +115,14 @@ def main() -> None:
         for full_name, email, role in USERS:
             repo.add_member(db, course.id, repo.get_user_by_email(db, email).id, role)
 
+        doctor = users["doctor"]
+        dataset = next((d for d in repo.list_sql_datasets(db, course.id) if d.name == DATASET_NAME), None) \
+            or repo.create_sql_dataset(db, course.id, doctor.id, DATASET_NAME, DATASET_SQL)
+        for q in DEMO_QUIZ:
+            if q["qtype"] == "sql":
+                q["sql_dataset_id"] = dataset.id
+
         if not repo.list_assessments(db, course.id):
-            doctor = users["doctor"]
             draft = repo.save_draft(
                 db, course.id, doctor.id, kind="quiz", title="Quiz 1: SQL Basics",
                 questions=DEMO_QUIZ, difficulty="mixed", topics=["SQL basics", "Keys"],

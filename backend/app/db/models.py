@@ -88,6 +88,7 @@ class Course(Base):
     files: Mapped[list[CourseFile]] = relationship(back_populates="course", cascade="all, delete-orphan")
     assessments: Mapped[list[Assessment]] = relationship(back_populates="course", cascade="all, delete-orphan")
     presentations: Mapped[list[Presentation]] = relationship(back_populates="course", cascade="all, delete-orphan")
+    sql_datasets: Mapped[list[SqlDataset]] = relationship(back_populates="course", cascade="all, delete-orphan")
 
 
 class CourseMember(Base):
@@ -126,6 +127,27 @@ class CourseFile(Base):
     uploaded_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=_now())
 
     course: Mapped[Course] = relationship(back_populates="files")
+
+
+# ---------------------------------------------------------------------------
+# SQL datasets (tables + data that SQL questions run on)
+# ---------------------------------------------------------------------------
+class SqlDataset(Base):
+    """A small database written once per course by the doctor or TA (CREATE TABLE + INSERT).
+    Every SQL question in the course points to one of these. The grader (Role 7) runs the
+    student's query on it and compares with Question.sql_expected_rows."""
+
+    __tablename__ = "sql_datasets"
+    __table_args__ = (UniqueConstraint("course_id", "name", name="uq_sql_datasets_course_name"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    course_id: Mapped[int] = mapped_column(ForeignKey("courses.id", ondelete="CASCADE"), index=True)
+    name: Mapped[str] = mapped_column(String(120))
+    setup_sql: Mapped[str] = mapped_column(Text)  # CREATE TABLE ... ; INSERT INTO ... ;
+    created_by: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=_now())
+
+    course: Mapped[Course] = relationship(back_populates="sql_datasets")
 
 
 # ---------------------------------------------------------------------------
@@ -172,6 +194,7 @@ class Question(Base):
         CheckConstraint(_in("qtype", QUESTION_TYPES), name="qtype"),
         CheckConstraint(_in("difficulty", DIFFICULTIES), name="difficulty"),
         CheckConstraint("max_score > 0", name="max_score_positive"),
+        CheckConstraint("qtype <> 'sql' OR sql_dataset_id IS NOT NULL", name="sql_needs_dataset"),
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)
@@ -185,7 +208,10 @@ class Question(Base):
     rubric: Mapped[list[dict] | None] = mapped_column(JSON)  # [{"criterion": "...", "points": 2}, ...]
     max_score: Mapped[Decimal] = mapped_column(Numeric(6, 2), default=1, server_default="1")
     sources: Mapped[list[dict] | None] = mapped_column(JSON)  # [{"file_id": 3, "page": 12}, ...]
-    sql_schema: Mapped[str | None] = mapped_column(Text)  # CREATE/INSERT script for the SQL sandbox (Role 7)
+    # SQL questions only: the course dataset the query runs on, and the result of answer_key on it.
+    # sql_expected_rows is filled automatically when the assessment is approved (see repository.approve_assessment).
+    sql_dataset_id: Mapped[int | None] = mapped_column(ForeignKey("sql_datasets.id", ondelete="RESTRICT"), index=True)
+    sql_expected_rows: Mapped[list[list] | None] = mapped_column(JSON)
 
     assessment: Mapped[Assessment] = relationship(back_populates="questions")
 

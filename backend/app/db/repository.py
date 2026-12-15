@@ -14,6 +14,8 @@ Rules:
 
 from __future__ import annotations
 
+import sqlite3
+import time
 from collections.abc import Iterable, Sequence
 from datetime import datetime, timezone
 from decimal import Decimal
@@ -34,6 +36,7 @@ from app.db.models import (
     ProposedGrade,
     Question,
     Slide,
+    SqlDataset,
     Submission,
     User,
 )
@@ -189,6 +192,90 @@ def delete_course_file(db: Session, file_id: int, actor_id: int) -> CourseFile |
 
 
 # ---------------------------------------------------------------------------
+# SQL datasets
+# ---------------------------------------------------------------------------
+def _load_dataset(setup_sql: str) -> sqlite3.Connection:
+    conn = sqlite3.connect(":memory:")
+    try:
+        conn.executescript(setup_sql)
+    except sqlite3.Error as err:
+        conn.close()
+        raise RepositoryError(f"Dataset SQL does not run: {err}") from err
+    return conn
+
+
+def create_sql_dataset(db: Session, course_id: int, created_by: int, name: str, setup_sql: str) -> SqlDataset:
+    """Doctor/TA saves the course's practice database. The script is test-run first."""
+    conn = _load_dataset(setup_sql)
+    try:
+        tables = conn.execute("SELECT count(*) FROM sqlite_master WHERE type = 'table'").fetchone()[0]
+    finally:
+        conn.close()
+    if tables == 0:
+        raise RepositoryError("Dataset SQL must create at least one table")
+    ds = SqlDataset(course_id=course_id, created_by=created_by, name=name.strip(), setup_sql=setup_sql)
+    db.add(ds)
+    db.flush()
+    log_action(db, created_by, "sql_dataset.create", "sql_dataset", ds.id, {"name": ds.name})
+    return ds
+
+
+def get_sql_dataset(db: Session, dataset_id: int) -> SqlDataset | None:
+    return db.get(SqlDataset, dataset_id)
+
+
+def list_sql_datasets(db: Session, course_id: int) -> Sequence[SqlDataset]:
+    return db.scalars(select(SqlDataset).where(SqlDataset.course_id == course_id).order_by(SqlDataset.name)).all()
+
+
+def get_sql_schema_ddl(dataset: SqlDataset) -> str:
+    """Only the CREATE TABLE statements (no data). Role 6 sends this to the model as sql_schema_ddl,
+    so generated questions use the real tables."""
+    conn = _load_dataset(dataset.setup_sql)
+    try:
+        rows = conn.execute("SELECT sql FROM sqlite_master WHERE type = 'table' ORDER BY name").fetchall()
+    finally:
+        conn.close()
+    return ";\n".join(r[0] for r in rows) + ";"
+
+
+def run_reference_query(setup_sql: str, query: str, timeout_s: float = 2.0, max_rows: int = 1000) -> list[list]:
+    """Run the approved model answer on the dataset and return its rows. Read-only and time-limited.
+    Only used for instructor-approved queries; student queries go through Role 7's sandbox."""
+    conn = _load_dataset(setup_sql)
+    try:
+        conn.execute("PRAGMA query_only = ON")
+        deadline = time.monotonic() + timeout_s
+        conn.set_progress_handler(lambda: int(time.monotonic() >= deadline), 1000)
+        try:
+            rows = conn.execute(query).fetchmany(max_rows + 1)
+        except sqlite3.Error as err:
+            raise RepositoryError(str(err)) from err
+        if len(rows) > max_rows:
+            raise RepositoryError(f"returns more than {max_rows} rows")
+        return [list(r) for r in rows]
+    finally:
+        conn.close()
+
+
+def get_sql_test_case(db: Session, question_id: int) -> dict[str, Any]:
+    """Everything Role 7's SQLJudge needs for one approved SQL question:
+    SQLTestCase(name=..., setup_sql=..., expected_rows=tuple(tuple(r) for r in rows), ordered=...)."""
+    q = db.get(Question, question_id)
+    if q is None or q.qtype != "sql":
+        raise RepositoryError(f"Question {question_id} is not a SQL question")
+    if q.sql_expected_rows is None:
+        raise RepositoryError("Expected rows are filled when the assessment is approved")
+    dataset = db.get(SqlDataset, q.sql_dataset_id)
+    return {
+        "name": f"question_{q.id}",
+        "setup_sql": dataset.setup_sql,
+        "expected_rows": [list(r) for r in q.sql_expected_rows],
+        "ordered": "order by" in q.answer_key.lower(),
+    }
+
+
+# ---------------------------------------------------------------------------
 # Assessments (quiz / exam / task)
 # ---------------------------------------------------------------------------
 def save_draft(
@@ -205,7 +292,8 @@ def save_draft(
     """Save an AI draft (from Role 6's DraftQuiz, converted to dicts by the API layer).
 
     Each question dict uses Question's column names:
-    qtype, prompt, answer_key, and optionally difficulty, choices, rubric, max_score, sources, sql_schema.
+    qtype, prompt, answer_key, and optionally difficulty, choices, rubric, max_score, sources.
+    SQL questions also need sql_dataset_id (a dataset of the same course).
     """
     assessment = Assessment(
         course_id=course_id,
@@ -228,7 +316,7 @@ def save_draft(
     return assessment
 
 
-_QUESTION_FIELDS = ("qtype", "difficulty", "prompt", "choices", "answer_key", "rubric", "max_score", "sources", "sql_schema")
+_QUESTION_FIELDS = ("qtype", "difficulty", "prompt", "choices", "answer_key", "rubric", "max_score", "sources", "sql_dataset_id")
 
 
 def _question_from_dict(q: dict[str, Any], position: int) -> Question:
@@ -279,6 +367,15 @@ def approve_assessment(db: Session, assessment_id: int, actor_id: int) -> Assess
     a = _get_assessment_or_fail(db, assessment_id)
     if a.status != "draft":
         raise RepositoryError(f"Only drafts can be approved (status is {a.status})")
+    for q in a.questions:  # freeze the expected result of every SQL question
+        if q.qtype == "sql":
+            dataset = db.get(SqlDataset, q.sql_dataset_id) if q.sql_dataset_id else None
+            if dataset is None or dataset.course_id != a.course_id:
+                raise RepositoryError(f"Question {q.position}: SQL question needs a dataset of this course")
+            try:
+                q.sql_expected_rows = run_reference_query(dataset.setup_sql, q.answer_key)
+            except RepositoryError as err:
+                raise RepositoryError(f"Question {q.position}: model answer does not run on the dataset ({err})") from err
     a.status = "approved"
     a.approved_by = actor_id
     a.approved_at = _utcnow()
