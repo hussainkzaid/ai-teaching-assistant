@@ -1,0 +1,149 @@
+"""Database tests
+
+Owner: Role 4 - Database / Data
+Run from the repo root:  pytest tests/test_db.py -q
+Uses an in-memory SQLite database, so no PostgreSQL is needed.
+"""
+
+import sys
+from decimal import Decimal
+from pathlib import Path
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "backend"))
+
+from sqlalchemy.exc import IntegrityError  # noqa: E402
+from sqlalchemy.orm import sessionmaker  # noqa: E402
+
+from app.db import models  # noqa: E402,F401
+from app.db import repository as repo  # noqa: E402
+from app.db.session import Base, make_engine  # noqa: E402
+
+QUESTIONS = [
+    {"qtype": "mcq", "prompt": "Pick WHERE", "choices": ["WHERE", "HAVING"], "answer_key": "WHERE", "max_score": 1},
+    {"qtype": "short_answer", "prompt": "Explain PK", "answer_key": "Unique row id", "max_score": 4,
+     "rubric": [{"criterion": "unique", "points": 4}]},
+]
+
+
+@pytest.fixture()
+def db():
+    engine = make_engine("sqlite:///:memory:")
+    Base.metadata.create_all(engine)
+    session = sessionmaker(bind=engine, expire_on_commit=False)()
+    yield session
+    session.close()
+    engine.dispose()
+
+
+@pytest.fixture()
+def world(db):
+    doctor = repo.create_user(db, "Doc", "doc@x.io", "h")
+    ta = repo.create_user(db, "TA", "ta@x.io", "h")
+    student = repo.create_user(db, "Stu", "stu@x.io", "h")
+    course = repo.create_course(db, "db101", "Databases")
+    repo.add_member(db, course.id, doctor.id, "doctor")
+    repo.add_member(db, course.id, ta.id, "ta")
+    repo.add_member(db, course.id, student.id, "student")
+    db.flush()
+    return {"doctor": doctor, "ta": ta, "student": student, "course": course}
+
+
+def test_roles_are_per_course(db, world):
+    c, s = world["course"], world["student"]
+    assert repo.get_member_role(db, c.id, s.id) == "student"
+    other = repo.create_course(db, "AI200", "AI")
+    assert repo.get_member_role(db, other.id, s.id) is None
+    repo.add_member(db, other.id, s.id, "ta")
+    assert {role for _, role in repo.list_user_courses(db, s.id)} == {"student", "ta"}
+
+
+def test_duplicate_email_rejected(db, world):
+    with pytest.raises(repo.RepositoryError):
+        repo.create_user(db, "Again", "DOC@x.io", "h")
+
+
+def test_invalid_role_rejected_by_db(db, world):
+    db.add(models.CourseMember(course_id=world["course"].id, user_id=world["doctor"].id, role="admin"))
+    with pytest.raises(IntegrityError):
+        db.flush()
+
+
+def test_draft_must_be_approved_before_publish(db, world):
+    c, d = world["course"], world["doctor"]
+    a = repo.save_draft(db, c.id, d.id, "quiz", "Q1", QUESTIONS)
+    assert a.status == "draft" and [q.position for q in a.questions] == [1, 2]
+    assert repo.list_published_for_student(db, c.id) == []
+    with pytest.raises(repo.RepositoryError):
+        repo.publish_assessment(db, a.id, d.id)
+    repo.approve_assessment(db, a.id, d.id)
+    repo.publish_assessment(db, a.id, d.id)
+    assert [x.id for x in repo.list_published_for_student(db, c.id)] == [a.id]
+
+
+def test_db_blocks_published_without_approver(db, world):
+    a = repo.save_draft(db, world["course"].id, world["doctor"].id, "quiz", "Q1", QUESTIONS)
+    a.status = "published"
+    with pytest.raises(IntegrityError):
+        db.flush()
+
+
+def test_edit_draft_replaces_questions(db, world):
+    a = repo.save_draft(db, world["course"].id, world["doctor"].id, "quiz", "Q1", QUESTIONS)
+    repo.update_draft_questions(db, a.id, world["ta"].id, QUESTIONS[:1])
+    db.flush()
+    db.refresh(a)
+    assert len(a.questions) == 1
+
+
+def _published(db, world):
+    a = repo.save_draft(db, world["course"].id, world["doctor"].id, "quiz", "Q1", QUESTIONS)
+    repo.approve_assessment(db, a.id, world["doctor"].id)
+    repo.publish_assessment(db, a.id, world["doctor"].id)
+    return a
+
+
+def test_full_grading_flow(db, world):
+    a = _published(db, world)
+    q1, q2 = a.questions
+    sub = repo.submit_answers(db, a.id, world["student"].id, {q1.id: "WHERE", q2.id: "It is unique"})
+    with pytest.raises(repo.RepositoryError):
+        repo.submit_answers(db, a.id, world["student"].id, {q1.id: "again"})
+
+    ans1, ans2 = sorted(sub.answers, key=lambda x: x.question_id)
+    repo.save_proposed_grade(db, ans1.id, 1, "ai_text", feedback="Correct")
+    repo.save_proposed_grade(db, ans2.id, 3, "ai_text", feedback="Missing detail", explanation="1 point off")
+    with pytest.raises(repo.RepositoryError):
+        repo.save_proposed_grade(db, ans2.id, 9, "ai_text")  # above max_score
+
+    pending = repo.list_pending_reviews(db, world["course"].id)
+    assert len(pending["grades"]) == 2
+
+    # Nothing visible to the student before release.
+    assert repo.get_student_result(db, sub.id, world["student"].id) is None
+    with pytest.raises(repo.RepositoryError):
+        repo.release_results(db, sub.id, world["ta"].id)
+
+    repo.approve_grade(db, ans1.id, world["ta"].id)               # accept as-is
+    repo.approve_grade(db, ans2.id, world["ta"].id, score=3.5)    # reviewer edits
+    db.flush()
+    db.refresh(sub)
+    assert sub.status == "graded"
+
+    repo.release_results(db, sub.id, world["ta"].id)
+    result = repo.get_student_result(db, sub.id, world["student"].id)
+    assert result["total"] == Decimal("4.5") and result["max_total"] == Decimal("5")
+    assert repo.get_student_result(db, sub.id, world["doctor"].id) is None  # not their submission
+
+    actions = [e.action for e in repo.list_audit(db, limit=50)]
+    for expected in ("assessment.approve", "assessment.publish", "grade.approve", "grade.release"):
+        assert expected in actions
+    edited = [e for e in repo.list_audit(db, entity_type="answer", entity_id=ans2.id)][0]
+    assert edited.details["edited"] is True
+
+
+def test_cannot_submit_to_draft(db, world):
+    a = repo.save_draft(db, world["course"].id, world["doctor"].id, "quiz", "Q1", QUESTIONS)
+    with pytest.raises(repo.RepositoryError):
+        repo.submit_answers(db, a.id, world["student"].id, {a.questions[0].id: "x"})

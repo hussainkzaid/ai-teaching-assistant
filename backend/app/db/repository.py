@@ -1,8 +1,488 @@
 """Repository
 
 Owner: Role 4 - Database / Data
-Does: Read / write functions used by the API layer only.
+Does: Read / write functions used by the API layer (Role 3) only.
 
-TODO:
-- one function per use case (save_draft, get_submissions, save_grade, ...)
+Rules:
+- Only Role 3 (Backend / API) imports this module. The AI workflow, RAG and grading code
+  never touch the database directly; they return data and the API layer saves it.
+- Functions here do NOT commit. The caller's session (get_session) commits once per request.
+  They call flush() when the caller needs generated ids right away.
+- Permission checks (who may approve what) are done in the API layer. These functions only
+  enforce data rules (e.g. you can't publish a draft that wasn't approved).
 """
+
+from __future__ import annotations
+
+from collections.abc import Iterable, Sequence
+from datetime import datetime, timezone
+from decimal import Decimal
+from typing import Any
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session, selectinload
+
+from app.db.models import (
+    Answer,
+    ApprovedGrade,
+    Assessment,
+    AuditLog,
+    Course,
+    CourseFile,
+    CourseMember,
+    ProposedGrade,
+    Question,
+    Submission,
+    User,
+)
+
+
+class RepositoryError(ValueError):
+    """Raised when a request breaks a data rule. The API layer maps it to HTTP 400/409."""
+
+
+def _utcnow() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+# ---------------------------------------------------------------------------
+# Audit
+# ---------------------------------------------------------------------------
+def log_action(
+    db: Session,
+    actor_id: int | None,
+    action: str,
+    entity_type: str,
+    entity_id: int,
+    details: dict[str, Any] | None = None,
+) -> AuditLog:
+    entry = AuditLog(
+        actor_id=actor_id, action=action, entity_type=entity_type, entity_id=entity_id, details=details
+    )
+    db.add(entry)
+    return entry
+
+
+def list_audit(db: Session, entity_type: str | None = None, entity_id: int | None = None, limit: int = 100) -> Sequence[AuditLog]:
+    stmt = select(AuditLog).order_by(AuditLog.created_at.desc(), AuditLog.id.desc()).limit(limit)
+    if entity_type:
+        stmt = stmt.where(AuditLog.entity_type == entity_type)
+    if entity_id is not None:
+        stmt = stmt.where(AuditLog.entity_id == entity_id)
+    return db.scalars(stmt).all()
+
+
+# ---------------------------------------------------------------------------
+# Users and courses
+# ---------------------------------------------------------------------------
+def create_user(db: Session, full_name: str, email: str, password_hash: str) -> User:
+    email = email.strip().lower()
+    if get_user_by_email(db, email):
+        raise RepositoryError(f"User with email {email} already exists")
+    user = User(full_name=full_name, email=email, password_hash=password_hash)
+    db.add(user)
+    db.flush()
+    return user
+
+
+def get_user(db: Session, user_id: int) -> User | None:
+    return db.get(User, user_id)
+
+
+def get_user_by_email(db: Session, email: str) -> User | None:
+    return db.scalar(select(User).where(User.email == email.strip().lower()))
+
+
+def create_course(db: Session, code: str, name: str) -> Course:
+    course = Course(code=code.strip().upper(), name=name)
+    db.add(course)
+    db.flush()
+    return course
+
+
+def get_course(db: Session, course_id: int) -> Course | None:
+    return db.get(Course, course_id)
+
+
+def add_member(db: Session, course_id: int, user_id: int, role: str) -> CourseMember:
+    existing = db.scalar(
+        select(CourseMember).where(CourseMember.course_id == course_id, CourseMember.user_id == user_id)
+    )
+    if existing:
+        existing.role = role
+        return existing
+    member = CourseMember(course_id=course_id, user_id=user_id, role=role)
+    db.add(member)
+    db.flush()
+    return member
+
+
+def get_member_role(db: Session, course_id: int, user_id: int) -> str | None:
+    """Returns "doctor" | "ta" | "student", or None if the user is not in the course."""
+    return db.scalar(
+        select(CourseMember.role).where(CourseMember.course_id == course_id, CourseMember.user_id == user_id)
+    )
+
+
+def list_user_courses(db: Session, user_id: int) -> list[tuple[Course, str]]:
+    """Courses the user belongs to, with their role in each."""
+    rows = db.execute(
+        select(Course, CourseMember.role)
+        .join(CourseMember, CourseMember.course_id == Course.id)
+        .where(CourseMember.user_id == user_id)
+        .order_by(Course.code)
+    ).all()
+    return [(course, role) for course, role in rows]
+
+
+# ---------------------------------------------------------------------------
+# Course files
+# ---------------------------------------------------------------------------
+def add_course_file(
+    db: Session,
+    course_id: int,
+    uploaded_by: int,
+    filename: str,
+    storage_path: str,
+    mime_type: str | None = None,
+    size_bytes: int | None = None,
+) -> CourseFile:
+    f = CourseFile(
+        course_id=course_id,
+        uploaded_by=uploaded_by,
+        filename=filename,
+        storage_path=storage_path,
+        mime_type=mime_type,
+        size_bytes=size_bytes,
+    )
+    db.add(f)
+    db.flush()
+    log_action(db, uploaded_by, "file.upload", "course_file", f.id, {"filename": filename})
+    return f
+
+
+def set_file_status(db: Session, file_id: int, status: str, error: str | None = None) -> CourseFile:
+    f = db.get(CourseFile, file_id)
+    if f is None:
+        raise RepositoryError(f"File {file_id} not found")
+    f.status = status
+    f.error = error
+    return f
+
+
+def list_course_files(db: Session, course_id: int) -> Sequence[CourseFile]:
+    return db.scalars(
+        select(CourseFile).where(CourseFile.course_id == course_id).order_by(CourseFile.uploaded_at.desc())
+    ).all()
+
+
+def delete_course_file(db: Session, file_id: int, actor_id: int) -> CourseFile | None:
+    """Deletes the DB row and returns it, so the caller can also remove the stored file and its vectors."""
+    f = db.get(CourseFile, file_id)
+    if f is None:
+        return None
+    log_action(db, actor_id, "file.delete", "course_file", f.id, {"filename": f.filename})
+    db.delete(f)
+    return f
+
+
+# ---------------------------------------------------------------------------
+# Assessments (quiz / exam / task)
+# ---------------------------------------------------------------------------
+def save_draft(
+    db: Session,
+    course_id: int,
+    created_by: int,
+    kind: str,
+    title: str,
+    questions: Iterable[dict[str, Any]],
+    difficulty: str = "mixed",
+    topics: list[str] | None = None,
+    generated_by_ai: bool = True,
+) -> Assessment:
+    """Save an AI draft (from Role 6's DraftQuiz, converted to dicts by the API layer).
+
+    Each question dict uses Question's column names:
+    qtype, prompt, answer_key, and optionally difficulty, choices, rubric, max_score, sources, sql_schema.
+    """
+    assessment = Assessment(
+        course_id=course_id,
+        created_by=created_by,
+        kind=kind,
+        title=title,
+        difficulty=difficulty,
+        topics=topics,
+        generated_by_ai=generated_by_ai,
+        status="draft",
+    )
+    for i, q in enumerate(questions, start=1):
+        assessment.questions.append(_question_from_dict(q, position=i))
+    if not assessment.questions:
+        raise RepositoryError("A draft needs at least one question")
+    db.add(assessment)
+    db.flush()
+    log_action(db, created_by, "assessment.create_draft", "assessment", assessment.id,
+               {"kind": kind, "questions": len(assessment.questions)})
+    return assessment
+
+
+_QUESTION_FIELDS = ("qtype", "difficulty", "prompt", "choices", "answer_key", "rubric", "max_score", "sources", "sql_schema")
+
+
+def _question_from_dict(q: dict[str, Any], position: int) -> Question:
+    missing = [k for k in ("qtype", "prompt", "answer_key") if not q.get(k)]
+    if missing:
+        raise RepositoryError(f"Question {position} is missing: {', '.join(missing)}")
+    data = {k: q[k] for k in _QUESTION_FIELDS if k in q and q[k] is not None}
+    if "max_score" in data:
+        data["max_score"] = Decimal(str(data["max_score"]))
+    return Question(position=position, **data)
+
+
+def get_assessment(db: Session, assessment_id: int, with_questions: bool = True) -> Assessment | None:
+    stmt = select(Assessment).where(Assessment.id == assessment_id)
+    if with_questions:
+        stmt = stmt.options(selectinload(Assessment.questions))
+    return db.scalar(stmt)
+
+
+def list_assessments(db: Session, course_id: int, status: str | None = None) -> Sequence[Assessment]:
+    stmt = select(Assessment).where(Assessment.course_id == course_id).order_by(Assessment.created_at.desc())
+    if status:
+        stmt = stmt.where(Assessment.status == status)
+    return db.scalars(stmt).all()
+
+
+def list_published_for_student(db: Session, course_id: int) -> Sequence[Assessment]:
+    """What a student may see. Never returns drafts."""
+    return list_assessments(db, course_id, status="published")
+
+
+def update_draft_questions(db: Session, assessment_id: int, actor_id: int, questions: Iterable[dict[str, Any]]) -> Assessment:
+    """Reviewer edits a draft: replaces all its questions."""
+    a = _get_assessment_or_fail(db, assessment_id)
+    if a.status != "draft":
+        raise RepositoryError(f"Only drafts can be edited (status is {a.status})")
+    a.questions.clear()
+    db.flush()
+    for i, q in enumerate(questions, start=1):
+        a.questions.append(_question_from_dict(q, position=i))
+    if not a.questions:
+        raise RepositoryError("A draft needs at least one question")
+    log_action(db, actor_id, "assessment.edit", "assessment", a.id, {"questions": len(a.questions)})
+    return a
+
+
+def approve_assessment(db: Session, assessment_id: int, actor_id: int) -> Assessment:
+    a = _get_assessment_or_fail(db, assessment_id)
+    if a.status != "draft":
+        raise RepositoryError(f"Only drafts can be approved (status is {a.status})")
+    a.status = "approved"
+    a.approved_by = actor_id
+    a.approved_at = _utcnow()
+    log_action(db, actor_id, "assessment.approve", "assessment", a.id)
+    return a
+
+
+def reject_assessment(db: Session, assessment_id: int, actor_id: int, reason: str | None = None) -> Assessment:
+    a = _get_assessment_or_fail(db, assessment_id)
+    if a.status not in ("draft", "approved"):
+        raise RepositoryError(f"Cannot reject an assessment with status {a.status}")
+    a.status = "rejected"
+    log_action(db, actor_id, "assessment.reject", "assessment", a.id, {"reason": reason} if reason else None)
+    return a
+
+
+def publish_assessment(db: Session, assessment_id: int, actor_id: int, due_at: datetime | None = None) -> Assessment:
+    a = _get_assessment_or_fail(db, assessment_id)
+    if a.status != "approved":
+        raise RepositoryError("Only approved assessments can be published")
+    a.status = "published"
+    a.published_at = _utcnow()
+    if due_at is not None:
+        a.due_at = due_at
+    log_action(db, actor_id, "assessment.publish", "assessment", a.id)
+    return a
+
+
+def _get_assessment_or_fail(db: Session, assessment_id: int) -> Assessment:
+    a = get_assessment(db, assessment_id)
+    if a is None:
+        raise RepositoryError(f"Assessment {assessment_id} not found")
+    return a
+
+
+# ---------------------------------------------------------------------------
+# Submissions
+# ---------------------------------------------------------------------------
+def submit_answers(db: Session, assessment_id: int, student_id: int, answers: dict[int, str]) -> Submission:
+    """answers = {question_id: answer_text}. One submission per student per assessment."""
+    a = _get_assessment_or_fail(db, assessment_id)
+    if a.status != "published":
+        raise RepositoryError("Students can only submit to published assessments")
+    if a.due_at is not None and _utcnow() > _aware(a.due_at):
+        raise RepositoryError("The deadline has passed")
+    exists = db.scalar(
+        select(Submission.id).where(Submission.assessment_id == assessment_id, Submission.student_id == student_id)
+    )
+    if exists:
+        raise RepositoryError("You already submitted this assessment")
+    valid_ids = {q.id for q in a.questions}
+    unknown = set(answers) - valid_ids
+    if unknown:
+        raise RepositoryError(f"Unknown question ids: {sorted(unknown)}")
+
+    sub = Submission(assessment_id=assessment_id, student_id=student_id)
+    for qid, text in answers.items():
+        sub.answers.append(Answer(question_id=qid, answer_text=text))
+    db.add(sub)
+    db.flush()
+    return sub
+
+
+def _aware(dt: datetime) -> datetime:
+    return dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
+
+
+def get_submission(db: Session, submission_id: int) -> Submission | None:
+    return db.scalar(
+        select(Submission)
+        .where(Submission.id == submission_id)
+        .options(
+            selectinload(Submission.answers).selectinload(Answer.proposed_grades),
+            selectinload(Submission.answers).selectinload(Answer.approved_grade),
+            selectinload(Submission.answers).selectinload(Answer.question),
+        )
+    )
+
+
+def list_submissions(db: Session, assessment_id: int) -> Sequence[Submission]:
+    return db.scalars(
+        select(Submission).where(Submission.assessment_id == assessment_id).order_by(Submission.submitted_at)
+    ).all()
+
+
+# ---------------------------------------------------------------------------
+# Grades
+# ---------------------------------------------------------------------------
+def save_proposed_grade(
+    db: Session,
+    answer_id: int,
+    score: float | Decimal,
+    grader: str,
+    feedback: str | None = None,
+    explanation: str | None = None,
+    model_name: str | None = None,
+) -> ProposedGrade:
+    """Store the AI's suggested grade (from Role 7's SuggestedGrade). Not visible to students."""
+    answer = db.get(Answer, answer_id)
+    if answer is None:
+        raise RepositoryError(f"Answer {answer_id} not found")
+    score = Decimal(str(score))
+    if score < 0 or score > answer.question.max_score:
+        raise RepositoryError(f"Score {score} is outside 0..{answer.question.max_score}")
+    pg = ProposedGrade(
+        answer_id=answer_id, score=score, grader=grader,
+        feedback=feedback, explanation=explanation, model_name=model_name,
+    )
+    db.add(pg)
+    db.flush()
+    return pg
+
+
+def approve_grade(
+    db: Session,
+    answer_id: int,
+    actor_id: int,
+    score: float | Decimal | None = None,
+    feedback: str | None = None,
+) -> ApprovedGrade:
+    """Doctor/TA approves a grade. If score is None, the latest proposed grade is accepted as-is.
+    Passing a score means the reviewer edited it."""
+    answer = db.get(Answer, answer_id)
+    if answer is None:
+        raise RepositoryError(f"Answer {answer_id} not found")
+    latest = answer.proposed_grades[-1] if answer.proposed_grades else None
+    if score is None:
+        if latest is None:
+            raise RepositoryError("No proposed grade to accept; pass a score")
+        score, feedback = latest.score, feedback if feedback is not None else latest.feedback
+    score = Decimal(str(score))
+    if score < 0 or score > answer.question.max_score:
+        raise RepositoryError(f"Score {score} is outside 0..{answer.question.max_score}")
+
+    edited = latest is None or score != latest.score
+    if answer.approved_grade is None:
+        answer.approved_grade = ApprovedGrade(
+            score=score, feedback=feedback, approved_by=actor_id,
+            proposed_grade_id=latest.id if latest else None,
+        )
+    else:
+        ag = answer.approved_grade
+        ag.score, ag.feedback, ag.approved_by, ag.approved_at = score, feedback, actor_id, _utcnow()
+        ag.proposed_grade_id = latest.id if latest else None
+    db.flush()
+    log_action(db, actor_id, "grade.approve", "answer", answer_id, {
+        "score": str(score),
+        "proposed": str(latest.score) if latest else None,
+        "edited": edited,
+    })
+    _refresh_submission_status(db, answer.submission)
+    return answer.approved_grade
+
+
+def _refresh_submission_status(db: Session, sub: Submission) -> None:
+    if sub.status != "released" and all(a.approved_grade is not None for a in sub.answers):
+        sub.status = "graded"
+
+
+def release_results(db: Session, submission_id: int, actor_id: int) -> Submission:
+    """Make approved grades visible to the student. Every answer must have an approved grade."""
+    sub = get_submission(db, submission_id)
+    if sub is None:
+        raise RepositoryError(f"Submission {submission_id} not found")
+    missing = [a.question_id for a in sub.answers if a.approved_grade is None]
+    if missing:
+        raise RepositoryError(f"Questions not approved yet: {missing}")
+    sub.status = "released"
+    sub.released_at = _utcnow()
+    log_action(db, actor_id, "grade.release", "submission", sub.id)
+    return sub
+
+
+def get_student_result(db: Session, submission_id: int, student_id: int) -> dict[str, Any] | None:
+    """What the student sees. Returns None until results are released. Never includes proposed grades."""
+    sub = get_submission(db, submission_id)
+    if sub is None or sub.student_id != student_id or sub.status != "released":
+        return None
+    items = []
+    for a in sorted(sub.answers, key=lambda x: x.question.position):
+        ag = a.approved_grade
+        items.append({
+            "question_id": a.question_id,
+            "position": a.question.position,
+            "max_score": a.question.max_score,
+            "score": ag.score if ag else None,
+            "feedback": ag.feedback if ag else None,
+        })
+    return {
+        "submission_id": sub.id,
+        "total": sum((i["score"] or 0) for i in items),
+        "max_total": sum(i["max_score"] for i in items),
+        "items": items,
+    }
+
+
+def list_pending_reviews(db: Session, course_id: int) -> dict[str, list]:
+    """For the review screen: drafts waiting for approval, and answers with an AI grade but no approved grade."""
+    drafts = list(list_assessments(db, course_id, status="draft"))
+    answers = db.scalars(
+        select(Answer)
+        .join(Submission, Submission.id == Answer.submission_id)
+        .join(Assessment, Assessment.id == Submission.assessment_id)
+        .where(Assessment.course_id == course_id)
+        .where(Answer.proposed_grades.any())
+        .where(~Answer.approved_grade.has())
+        .options(selectinload(Answer.proposed_grades), selectinload(Answer.question))
+    ).all()
+    return {"drafts": drafts, "grades": list(answers)}
