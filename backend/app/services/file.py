@@ -77,7 +77,10 @@ async def delete_file(file_id: int, user_id: int) -> None:
   f = await repository.delete_file(file_id, user_id)
   if f is None:
     raise FileNotFoundError_(f"File {file_id} not found")
-  Path(f.stored_path).unlink(missing_ok=True)
+  try:
+    Path(f.stored_path).unlink(missing_ok=True)
+  except OSError as err:  # Windows: still open by ingestion; the row and chunks are removed anyway
+    log.warning("Could not delete stored file %s: %s", f.stored_path, err)
   try:
     from app.rag.ingest import delete_file_chunks
 

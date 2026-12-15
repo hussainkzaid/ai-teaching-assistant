@@ -1,9 +1,9 @@
 # ======================
 # Core Framework
 # ======================
-fastapi==0.115.6
-uvicorn[standard]==0.34.0
-python-multipart==0.0.20
+fastapi>=0.120  # newer Starlette, needed by Streamlit >= 1.60
+uvicorn[standard]>=0.34
+python-multipart>=0.0.20
 pydantic==2.10.4
 pydantic-settings==2.7.0
 
@@ -61,7 +61,7 @@ pymupdf==1.25.1
 # ======================
 # Frontend
 # ======================
-streamlit==1.48.1  # 1.41 needs protobuf<6, which breaks Gemini; newer ones need newer FastAPI
+streamlit>=1.60  # the pages use width="stretch"; 1.41 pins protobuf<6, which breaks Gemini
 streamlit-option-menu==0.4.0
 
 # ======================
