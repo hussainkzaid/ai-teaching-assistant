@@ -11,10 +11,10 @@ pydantic-settings==2.7.0
 # LangChain / LangGraph
 # ======================
 langgraph==0.2.60
-langchain==0.3.14
-langchain-community==0.3.14
-langchain-core==0.3.29
-langchain-text-splitters==0.3.4
+langchain>=0.3.14,<0.4
+langchain-community>=0.3.14,<0.4
+langchain-core>=0.3.29,<0.4
+langchain-text-splitters>=0.3.4,<0.4
 
 # ======================
 # LLM Providers
@@ -22,16 +22,16 @@ langchain-text-splitters==0.3.4
 groq==0.15.0
 google-generativeai==0.8.3
 openai==1.59.3
-langchain-groq==0.2.3
-langchain-openai==0.2.14
+langchain-groq>=0.3.8,<0.4  # 0.3.8+: Groq JSON-schema structured output
+langchain-openai>=0.2.14,<0.4
 
 # ======================
 # Vector DB & Embeddings
 # ======================
-chromadb==0.5.23
+chromadb>=0.5.23,<2  # Python 3.13 needs chromadb 1.x
 sentence-transformers==3.3.1
-langchain-chroma==0.1.4
-langchain-google-genai==2.0.8
+langchain-chroma>=0.1.4,<0.3
+langchain-google-genai>=2.0.8,<3
 
 # ======================
 # Database
