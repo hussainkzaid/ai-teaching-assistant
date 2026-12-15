@@ -66,23 +66,28 @@ def get_llm(purpose: str = "generation", provider: str | None = None):
     retries, timeout = settings.LLM_MAX_RETRIES, settings.LLM_TIMEOUT_SECONDS
     try:
         if provider == "groq":
+            extra = {}
+            if "gpt-oss" in settings.GROQ_MODEL:  # reasoning model: keep thinking short
+                extra["reasoning_effort"] = settings.GROQ_REASONING_EFFORT
             return _groq_class()(model=settings.GROQ_MODEL, temperature=temperature, max_retries=retries,
-                                 timeout=timeout, api_key=_need(settings.GROQ_API_KEY, "GROQ_API_KEY"))
+                                 timeout=timeout, max_tokens=settings.LLM_MAX_TOKENS,
+                                 api_key=_need(settings.GROQ_API_KEY, "GROQ_API_KEY"), **extra)
         if provider in ("gemini", "google"):
             from langchain_google_genai import ChatGoogleGenerativeAI
 
             return ChatGoogleGenerativeAI(model=settings.GEMINI_MODEL, temperature=temperature,
                                           max_retries=retries, timeout=timeout,
+                                          max_output_tokens=settings.LLM_MAX_TOKENS,
                                           google_api_key=_need(settings.GOOGLE_API_KEY, "GOOGLE_API_KEY"))
         if provider in ("nvidia", "openai"):
             from langchain_openai import ChatOpenAI
 
             if provider == "nvidia":  # NVIDIA NIM speaks the OpenAI API
                 return ChatOpenAI(model=settings.NVIDIA_MODEL, temperature=temperature, max_retries=retries,
-                                  timeout=timeout, base_url="https://integrate.api.nvidia.com/v1",
+                                  timeout=timeout, max_tokens=settings.LLM_MAX_TOKENS, base_url="https://integrate.api.nvidia.com/v1",
                                   api_key=_need(settings.NVIDIA_API_KEY, "NVIDIA_API_KEY"))
             return ChatOpenAI(model=settings.OPENAI_MODEL, temperature=temperature, max_retries=retries,
-                              timeout=timeout, api_key=_need(settings.OPENAI_API_KEY, "OPENAI_API_KEY"))
+                              timeout=timeout, max_tokens=settings.LLM_MAX_TOKENS, api_key=_need(settings.OPENAI_API_KEY, "OPENAI_API_KEY"))
     except ImportError as err:
         raise LLMConfigError(f"The package for provider '{provider}' is not installed: {err.name}") from err
     raise LLMConfigError(f"Unknown DEFAULT_LLM_PROVIDER '{provider}'. Use groq, gemini, nvidia or openai.")

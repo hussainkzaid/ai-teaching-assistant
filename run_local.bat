@@ -15,7 +15,7 @@ if not exist "venv-win\Scripts\python.exe" %PY% -m venv venv-win >> "%LOG%" 2>&1
 set "VPY=%~dp0venv-win\Scripts\python.exe"
 echo Installing packages, this takes a few minutes...
 "%VPY%" -m pip install --upgrade pip >> "%LOG%" 2>&1
-"%VPY%" -m pip install fastapi==0.115.6 "uvicorn[standard]==0.34.0" python-multipart==0.0.20 pydantic-settings sqlalchemy alembic PyJWT bcrypt email-validator "langchain>=0.3.14,<0.4" "langchain-core>=0.3.29,<0.4" "langchain-text-splitters>=0.3.4,<0.4" "langchain-groq>=0.2.3,<0.4" "langchain-openai>=0.2.14,<0.4" "langchain-google-genai>=2.0.8,<3" "langchain-chroma>=0.2,<0.3" chromadb pymupdf python-docx python-pptx "streamlit==1.48.1" "protobuf>=6.33.5,<7" pandas requests >> "%LOG%" 2>&1
+"%VPY%" -m pip install "fastapi>=0.120" "uvicorn[standard]" python-multipart pydantic-settings sqlalchemy alembic PyJWT bcrypt email-validator "langchain>=0.3.14,<0.4" "langchain-core>=0.3.29,<0.4" "langchain-text-splitters>=0.3.4,<0.4" "langchain-groq>=0.2.3,<0.4" "langchain-openai>=0.2.14,<0.4" "langchain-google-genai>=2.0.8,<3" "langchain-chroma>=0.2,<0.3" chromadb pymupdf python-docx python-pptx "streamlit>=1.60" "protobuf>=6.33.5,<7" pandas requests >> "%LOG%" 2>&1
 set "PIP_EXIT=%errorlevel%"
 echo PIP_EXIT=%PIP_EXIT% >> "%LOG%"
 if not "%PIP_EXIT%"=="0" (echo Package install failed, see run-log.txt & pause & exit /b 1)
