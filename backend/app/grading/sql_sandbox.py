@@ -16,13 +16,14 @@ class _StudentQueryFailure(Exception):
     """Internal, sanitized failure raised while executing a student query."""
 
     def __init__(self, status: CaseStatus, feedback: str) -> None:
+        """Store a public-safe status and feedback message."""
         super().__init__(feedback)
         self.status = status
         self.feedback = feedback
 
 
 class SQLiteSandbox:
-    """Run one student query under read-only permissions and resource limits."""
+    """Run a single student query under read-only and resource limits."""
 
     _ALLOWED_FUNCTIONS = frozenset(
         {
@@ -32,23 +33,16 @@ class SQLiteSandbox:
             "count",
             "date",
             "datetime",
-            "glob",
-            "group_concat",
             "ifnull",
-            "iif",
             "instr",
             "julianday",
             "length",
-            "like",
             "lower",
-            "ltrim",
             "max",
             "min",
             "nullif",
-            "printf",
             "replace",
             "round",
-            "rtrim",
             "strftime",
             "substr",
             "sum",
@@ -66,13 +60,13 @@ class SQLiteSandbox:
         max_result_rows: int = 1_000,
         progress_opcodes: int = 1_000,
     ) -> None:
-        for name, value in (
-            ("timeout_ms", timeout_ms),
-            ("max_result_rows", max_result_rows),
-            ("progress_opcodes", progress_opcodes),
-        ):
-            if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
-                raise ValueError(f"{name} must be a positive integer.")
+        """Configure execution bounds for each disposable database."""
+        if timeout_ms <= 0:
+            raise ValueError("timeout_ms must be greater than zero.")
+        if max_result_rows <= 0:
+            raise ValueError("max_result_rows must be greater than zero.")
+        if progress_opcodes <= 0:
+            raise ValueError("progress_opcodes must be greater than zero.")
 
         self._timeout_seconds = timeout_ms / 1_000
         self._max_result_rows = max_result_rows
@@ -83,7 +77,7 @@ class SQLiteSandbox:
         query: str,
         test_case: SQLTestCase,
     ) -> tuple[SQLiteRow, ...]:
-        """Run a query against one fixture and enforce execution bounds."""
+        """Execute a query against one trusted fixture and enforce limits."""
         connection = sqlite3.connect(":memory:")
         try:
             try:
@@ -124,7 +118,7 @@ class SQLiteSandbox:
         database_name: str | None,
         source: str | None,
     ) -> int:
-        """Allow SELECT/read operations and a small set of SQLite functions."""
+        """Allow read-only query operations and a small set of safe functions."""
         del database_name, source
 
         allowed_actions = {sqlite3.SQLITE_SELECT, sqlite3.SQLITE_READ}
@@ -153,7 +147,7 @@ class SQLiteSandbox:
         error: sqlite3.Error,
         deadline: float,
     ) -> _StudentQueryFailure:
-        """Translate SQLite errors to sanitized student-facing statuses."""
+        """Translate SQLite errors into feedback that does not expose internals."""
         message = str(error).lower()
         if "not authorized" in message or "authorization denied" in message:
             return _StudentQueryFailure(

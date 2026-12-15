@@ -1,9 +1,6 @@
-"""Run a small SQL Judge example using a trusted in-memory fixture.
+"""Run a small SQL Judge example using a trusted in-memory fixture."""
 
-Run from the backend folder:  python -m app.grading.example
-"""
-
-from app.grading import SQLJudge, SQLTestCase
+from sql_judge import SQLJudge, SQLTestCase
 
 
 def main() -> None:

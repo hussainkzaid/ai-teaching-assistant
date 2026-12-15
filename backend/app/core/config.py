@@ -1,7 +1,6 @@
+from pydantic_settings import BaseSettings
 from functools import lru_cache
 from typing import Optional
-
-from pydantic_settings import BaseSettings
 
 
 class Settings(BaseSettings):
@@ -12,9 +11,7 @@ class Settings(BaseSettings):
     SECRET_KEY: str = "change-me-in-production"
 
     # Database
-    DATABASE_URL: str = (
-        "postgresql://postgres:password@localhost:5432/ai_teaching_assistant"
-    )
+    DATABASE_URL: str = "postgresql://postgres:password@localhost:5432/ai_teaching_assistant"
 
     # JWT
     JWT_SECRET_KEY: str = "change-me-jwt-secret"
@@ -26,22 +23,10 @@ class Settings(BaseSettings):
     GOOGLE_API_KEY: Optional[str] = None
     OPENAI_API_KEY: Optional[str] = None
     NVIDIA_API_KEY: Optional[str] = None
-    DEFAULT_LLM_PROVIDER: str = "groq"  # groq | gemini | nvidia | openai
-    GROQ_MODEL: str = "llama-3.3-70b-versatile"
-    GEMINI_MODEL: str = "gemini-2.5-flash"
-    NVIDIA_MODEL: str = "meta/llama-3.3-70b-instruct"
-    OPENAI_MODEL: str = "gpt-4o-mini"
-    LLM_MAX_RETRIES: int = 3
-    LLM_TIMEOUT_SECONDS: int = 90
-
-    # Accounts
-    # Doctors and TAs need this code to sign up. Empty = only students can sign up.
-    TEACHER_INVITE_CODE: Optional[str] = None
-    # Demo only: a new account joins every existing course with its account role.
-    AUTO_ENROLL_ON_SIGNUP: bool = True
+    DEFAULT_LLM_PROVIDER: str = "groq"
 
     # Embeddings
-    EMBEDDING_MODEL: str = "models/gemini-embedding-001"
+    EMBEDDING_MODEL: str = "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2"
 
     # Chroma
     CHROMA_PERSIST_DIRECTORY: str = "./chroma_db"

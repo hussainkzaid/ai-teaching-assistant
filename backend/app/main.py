@@ -1,11 +1,6 @@
-from fastapi import FastAPI, Request
+from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
-
-from app.api.routes import auth, content, courses, files, grading, reviews, submissions
 from app.core.config import settings
-from app.db.repository import RepositoryError
-from app.services.file_storage import StorageError
 
 app = FastAPI(
     title=settings.APP_NAME,
@@ -39,19 +34,9 @@ async def health_check():
     return {"status": "healthy"}
 
 
-# ---------------------------------------------------------------------------
-# Errors: data-rule errors from the repository become 400, storage errors 400.
-# ---------------------------------------------------------------------------
-@app.exception_handler(RepositoryError)
-async def repository_error(_: Request, err: RepositoryError):
-    return JSONResponse(status_code=400, content={"detail": str(err)})
-
-
-@app.exception_handler(StorageError)
-async def storage_error(_: Request, err: StorageError):
-    return JSONResponse(status_code=400, content={"detail": str(err)})
-
-
-# The frontend (frontend/api_client.py) calls these paths without a prefix.
-for module in (auth, courses, files, content, reviews, submissions, grading):
-    app.include_router(module.router)
+# TODO: Include routers later
+# from app.api.routes import auth, courses, exams, chat
+# app.include_router(auth.router, prefix="/api/v1/auth", tags=["Auth"])
+# app.include_router(courses.router, prefix="/api/v1/courses", tags=["Courses"])
+# app.include_router(exams.router, prefix="/api/v1/exams", tags=["Exams"])
+# app.include_router(chat.router, prefix="/api/v1/chat", tags=["Chat"])
