@@ -13,6 +13,8 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "backend"))
 
+pytest.importorskip("sqlalchemy")  # skipped (not failed) where the database packages are not installed
+
 from sqlalchemy.exc import IntegrityError  # noqa: E402
 from sqlalchemy.orm import sessionmaker  # noqa: E402
 
@@ -229,3 +231,13 @@ def test_approve_refuses_broken_model_answer(db, world):
 def test_db_requires_dataset_for_sql_question(db, world):
     with pytest.raises(IntegrityError):
         repo.save_draft(db, world["course"].id, world["doctor"].id, "quiz", "SQL", [_sql_question(None)])
+
+
+def test_revoked_token_table(db):
+    from datetime import datetime, timedelta, timezone
+
+    from app.db.models import RevokedToken
+
+    db.add(RevokedToken(jti="abc", expires_at=datetime.now(timezone.utc) + timedelta(days=1)))
+    db.flush()
+    assert db.get(RevokedToken, "abc") is not None

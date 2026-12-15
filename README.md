@@ -108,7 +108,7 @@ alembic upgrade head
 python scripts/seed_data.py
 ```
 
-الأوامر دي بتتشغل من أول الريبو. آخر أمر بيعمل مادة تجربة وحسابات: `doctor` و`ta` و`student1` و`student2`، وكلمة السر `ChangeMe123!` (أو `SEED_PASSWORD` لو حاططه).
+الأوامر دي بتتشغل من أول الريبو. آخر أمر بيعمل مادة تجربة وحسابات بتدخل بالإيميل: `doctor@demo-uni.edu` و`ta@demo-uni.edu` و`student1@demo-uni.edu` و`student2@demo-uni.edu`، وكلمة السر `ChangeMe123!` (أو `SEED_PASSWORD` لو حاططه).
 
 ### 6. Run the Backend
 
@@ -117,7 +117,7 @@ cd backend
 uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
 ```
 
-افتح http://localhost:8000/docs عشان تشوف كل المسارات. كل المسارات بتبدأ بـ `/api`.
+افتح http://localhost:8000/docs عشان تشوف كل المسارات. كل المسارات بتبدأ بـ `/api`، والشرح في `docs/api.md`.
 
 ### 7. Run the Frontend (in another terminal)
 
@@ -125,7 +125,7 @@ uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
 streamlit run frontend/app.py
 ```
 
-الواجهة بتشتغل على بيانات وهمية لوحدها. عشان تكلّم السيرفر الحقيقي (لسه مسارات `api_client.py` محتاجة تتظبط على مسارات الـ Backend):
+الواجهة بتشتغل على بيانات وهمية لوحدها. عشان تكلّم السيرفر الحقيقي:
 
 ```bash
 # Linux / Mac

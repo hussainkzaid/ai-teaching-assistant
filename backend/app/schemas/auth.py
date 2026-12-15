@@ -15,7 +15,9 @@ class RegisterRequest(BaseModel):
     email: EmailStr
     phone: str
     role: Role
-    password: str = Field(max_length=72) 
+    password: str = Field(max_length=72)
+    invite_code: str = ""  # doctors and TAs need TEACHER_INVITE_CODE from .env
+
     @field_validator("phone")
     @classmethod
     def validate_phone(cls, value: str) -> str:
@@ -49,8 +51,9 @@ class TokenPair(BaseModel):
 class UserOut(BaseModel):
     id: int
     name: str
-    email: EmailStr
-    phone: str
+    email: EmailStr | None = None  # accounts made by the seed may have no email
+    phone: str = ""
     role: Role
+    username: str | None = None
 
     model_config = ConfigDict(from_attributes=True)

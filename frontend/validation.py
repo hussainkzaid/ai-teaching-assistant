@@ -75,3 +75,15 @@ def signup_problems(username: str, name: str, password: str, confirm: str,
     if role in ("doctor", "ta") and not (invite_code or "").strip():
         out.append("حسابات الدكتور والمعيد محتاجة كود دعوة.")
     return out
+
+
+def backend_signup_problems(email: str, phone: str, password: str) -> list[str]:
+    """Extra checks in real mode: the Backend needs an email, a phone and a strong password."""
+    out = []
+    if not _re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", email or ""):
+        out.append("اكتب إيميل صحيح.")
+    if not _re.fullmatch(r"\+?\d{10,15}", phone or ""):
+        out.append("رقم التليفون لازم يكون من 10 لـ 15 رقم، وممكن يبدأ بـ +.")
+    if not _re.fullmatch(r"(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[@$!%?.&-])[A-Za-z\d@$!%?.&-]{8,}", password or ""):
+        out.append("كلمة المرور لازم تكون 8 حروف على الأقل وفيها حرف صغير وحرف كبير ورقم وعلامة من @$!%?.&-")
+    return out

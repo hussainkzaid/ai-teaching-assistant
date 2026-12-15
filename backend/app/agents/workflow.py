@@ -124,12 +124,14 @@ def _norm(text: Any) -> str:
     return " ".join(str(text or "").strip().casefold().split()).rstrip(".")
 
 
-def _grade_submission(content: dict[str, Any], answers: list[dict[str, Any]]) -> dict[str, Any]:
+def _grade_submission(content: dict[str, Any], answers: list[dict[str, Any]],
+                      sql_cases: dict[str, dict] | None = None) -> dict[str, Any]:
     """Suggested grade for one submission of a Role 6 draft.
     content = ContentDraft dict (questions with id, question_type, model_answer, rubric, points).
     answers = [{"question_id": ..., "answer": ...}].
     mcq / true_false are compared to the model answer; short_answer / essay go to the text grader;
-    sql is left for the doctor/TA (no instructor test data here), so it gets 0 and needs_review."""
+    sql is graded with sql_cases[question_id] (expected rows saved when the content was approved);
+    without a test case it gets 0 and needs_review for the doctor/TA."""
     given = {str(a.get("question_id")): a.get("answer", "") for a in answers}
     items, total = [], 0.0
     for q in content.get("questions", []):
@@ -142,6 +144,10 @@ def _grade_submission(content: dict[str, Any], answers: list[dict[str, Any]]) ->
         elif qtype in ("short_answer", "essay"):
             r = _grade_text(question=q.get("question_text", ""), answer=answer, max_points=mx,
                             rubric=q.get("rubric"))
+            item = {"question_id": qid, "score": r["score"], "max": mx, "feedback": r["feedback"],
+                    "breakdown": r["details"].get("criteria", [])}
+        elif qtype == "sql" and (sql_cases or {}).get(qid):
+            r = _grade_sql(query=answer, max_points=mx, test_case=sql_cases[qid])
             item = {"question_id": qid, "score": r["score"], "max": mx, "feedback": r["feedback"]}
         else:
             item = {"question_id": qid, "score": 0.0, "max": mx, "needs_review": True,

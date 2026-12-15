@@ -40,6 +40,27 @@ class ContentDraft(BaseModel):
     topic: str
     difficulty: Difficulty
     status: ContentStatus
-    body: dict
+    body: dict  # Role 6 ContentDraft: title, questions[{id, question_text, question_type, options, ...}]
+    reject_reason: Optional[str] = None
+    submitted: Optional[bool] = None  # student view only: already submitted?
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+class PresentationRequest(BaseModel):
+    course_id: int
+    topic: str
+    num_slides: int = 8
+    language: Literal["auto", "en", "ar"] = "auto"
+    extra_instructions: Optional[str] = None
+
+
+class PresentationDraft(BaseModel):
+    id: int
+    course_id: int
+    topic: str
+    status: ContentStatus
+    body: dict  # Role 6 PresentationDraft: title, slides[{id, number, title, bullets, speaker_notes, sources}]
+    reject_reason: Optional[str] = None
 
     model_config = ConfigDict(from_attributes=True)

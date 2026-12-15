@@ -5,6 +5,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from app.api.routes import auth, content, course, file, grading, review, submission
 from app.core.config import settings
 from app.core.swagger import configure_swagger
+from app.db.repository import RepositoryError
 
 app = FastAPI()
 
@@ -25,6 +26,11 @@ async def not_found_handler(request: Request, exc: StarletteHTTPException):
       status_code=exc.status_code,
       content={"detail": exc.detail},
   )
+
+@app.exception_handler(RepositoryError)
+async def data_rule_handler(request: Request, exc: RepositoryError):
+  # a request that breaks a data rule (e.g. approve twice, bad SQL tables) -> 400 with the reason
+  return JSONResponse(status_code=400, content={"detail": str(exc)})
 
 @app.exception_handler(Exception)
 async def global_error_handler(request: Request, exc: Exception):

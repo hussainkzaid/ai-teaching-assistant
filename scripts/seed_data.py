@@ -109,7 +109,9 @@ def main() -> None:
         users = {}
         for username, full_name, role in USERS:
             user = repo.get_user_by_username(db, username) or repo.create_user(
-                db, username, full_name, hash_password(SEED_PASSWORD), role=role)
+                db, username, full_name, hash_password(SEED_PASSWORD), role=role,
+                email=f"{username}@demo-uni.edu")  # the Backend logs in with the email
+            user.phone = user.phone or "+201000000000"
             users[username] = user
 
         course = db.scalar(select(Course).where(Course.code == COURSE[0])) or repo.create_course(db, *COURSE)
@@ -131,7 +133,8 @@ def main() -> None:
             print(f"Created draft quiz #{draft.id} (status: draft, waiting for review)")
 
         db.commit()
-        print(f"Seeded course {course.code} with users {[u[0] for u in USERS]}. Password for all: SEED_PASSWORD")
+        print(f"Seeded course {course.code}. Log in with doctor@demo-uni.edu, ta@demo-uni.edu, "
+              f"student1@demo-uni.edu or student2@demo-uni.edu. Password for all: SEED_PASSWORD")
 
 
 if __name__ == "__main__":

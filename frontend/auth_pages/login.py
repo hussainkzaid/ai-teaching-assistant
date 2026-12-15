@@ -11,7 +11,7 @@ st.title("🎓 المساعد الذكي للتدريس")
 with st.container(border=True):
     st.subheader("تسجيل الدخول")
     with st.form("login"):
-        username = st.text_input("اسم المستخدم")
+        username = st.text_input("اسم المستخدم" if USE_MOCK else "الإيميل")
         password = st.text_input("كلمة المرور", type="password")
         go = st.form_submit_button("دخول", type="primary")
     if go:
