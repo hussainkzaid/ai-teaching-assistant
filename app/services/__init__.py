@@ -1,0 +1,33 @@
+from . import (
+    auth,
+    auth as auth_service,
+    content,
+    content as content_service,
+    course,
+    course as course_service,
+    file,
+    file as file_storage,
+    grading,
+    grading as grade_service,
+    review,
+    review as review_service,
+    submission,
+    submission as submission_service,
+)
+
+__all__ = [
+    "auth",
+    "auth_service",
+    "content",
+    "content_service",
+    "course",
+    "course_service",
+    "file",
+    "file_storage",
+    "grading",
+    "grade_service",
+    "review",
+    "review_service",
+    "submission",
+    "submission_service",
+]

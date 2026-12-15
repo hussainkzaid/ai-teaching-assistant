@@ -9,16 +9,13 @@ UPLOAD_DIR = Path("storage/uploads")
 ALLOWED_EXTENSIONS = {".pdf", ".docx", ".pptx"}
 MAX_FILE_SIZE_BYTES = 20 * 1024 * 1024  
 
-# مخزن مؤقت لحد ربط قاعدة البيانات (repository) والـ RAG ingest()
 _MOCK_FILES: list[FileRecord] = []
 _MOCK_VALID_COURSES: set[int] = {1}
-
-
 class CourseNotFoundError(Exception):
-    """Raised when the target course does not exist."""
+    "Raised when the target course does not exist."
 
 class FileValidationError(Exception):
-    """Raised when the uploaded file fails validation checks."""
+    "Raised when the uploaded file fails validation checks."
 
 async def save_and_ingest(course_id: int, file: UploadFile) -> FileRecord:
     if course_id not in _MOCK_VALID_COURSES:
@@ -39,7 +36,6 @@ async def save_and_ingest(course_id: int, file: UploadFile) -> FileRecord:
     stored_path = course_dir / stored_name
     stored_path.write_bytes(content)
 
-    # Connect  RAG
     record = FileRecord(
         id=len(_MOCK_FILES) + 1,
         course_id=course_id,
@@ -51,8 +47,7 @@ async def save_and_ingest(course_id: int, file: UploadFile) -> FileRecord:
     _MOCK_FILES.append(record)
     return record
 
-
-def list_files(course_id: int) -> list[FileRecord]:
-    if course_id not in _MOCK_VALID_COURSES:
-        raise CourseNotFoundError(f"Course {course_id} not found")
-    return [item for item in _MOCK_FILES if item.course_id == course_id]
+async def list_files(course_id: int) -> list[FileRecord]:
+  if course_id not in _MOCK_VALID_COURSES:
+    raise CourseNotFoundError(f"Course {course_id} not found")
+  return [item for item in _MOCK_FILES if item.course_id == course_id]

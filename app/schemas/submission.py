@@ -1,15 +1,17 @@
+from enum import Enum
+
 from pydantic import BaseModel, ConfigDict
 
 
+class ContentStatus(str, Enum):
+  DRAFT = "draft"
+  PUBLISHED = "published"
 class Answer(BaseModel):
     question_id: int
     answer: str
-
-
 class SubmissionCreate(BaseModel):
     content_id: int
     answers: list[Answer]
-
 
 class Submission(BaseModel):
     id: int

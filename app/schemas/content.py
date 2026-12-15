@@ -14,7 +14,11 @@ class Difficulty(str, Enum):
     medium = "medium"
     hard = "hard"
 
-
+class ContentStatus(str, Enum):
+  draft = "draft"
+  pending_review = "pending_review"
+  published = "published"
+  rejected = "rejected"
 class ContentRequest(BaseModel):
     course_id: int
     content_type: ContentType
@@ -28,7 +32,7 @@ class ContentDraft(BaseModel):
     content_type: ContentType
     topic: str
     difficulty: Difficulty
-    status: str
+    status: ContentStatus
     body: dict
 
     model_config = ConfigDict(from_attributes=True)
