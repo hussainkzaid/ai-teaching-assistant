@@ -74,6 +74,7 @@ class User(Base):
     # and their role inside each one, is in course_members.
     role: Mapped[str] = mapped_column(String(20), default="student", server_default="student")
     email: Mapped[str | None] = mapped_column(String(255), unique=True)
+    phone: Mapped[str | None] = mapped_column(String(20))  # asked at sign-up by the Backend (Role 3)
     password_hash: Mapped[str] = mapped_column(String(255))
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, server_default=true())
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=_now())
@@ -352,6 +353,19 @@ class Slide(Base):
     sources: Mapped[list[dict] | None] = mapped_column(JSON)  # [{"file_id": 3, "page": 12}, ...]
 
     presentation: Mapped[Presentation] = relationship(back_populates="slides")
+
+
+# ---------------------------------------------------------------------------
+# Revoked refresh tokens (log out)
+# ---------------------------------------------------------------------------
+class RevokedToken(Base):
+    """A refresh token that was logged out. Rows can be deleted after expires_at."""
+
+    __tablename__ = "revoked_tokens"
+
+    jti: Mapped[str] = mapped_column(String(64), primary_key=True)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+    revoked_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=_now())
 
 
 # ---------------------------------------------------------------------------

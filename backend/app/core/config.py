@@ -1,8 +1,14 @@
 from functools import lru_cache
 from typing import Optional
 
-from pydantic import AliasChoices, Field
+from pathlib import Path
+
+from pydantic import AliasChoices, Field, field_validator
 from pydantic_settings import BaseSettings
+
+# Repo root (the folder that has .env, alembic.ini, backend/, frontend/).
+# Fixed paths, so the settings are the same whether you start from the root or from backend/.
+ROOT_DIR = Path(__file__).resolve().parents[3]
 
 
 class Settings(BaseSettings):
@@ -68,8 +74,15 @@ class Settings(BaseSettings):
     upload_dir: str = Field(default="./uploads", validation_alias=AliasChoices("UPLOAD_DIR", "upload_dir"))
     max_upload_mb: int = Field(default=20, validation_alias=AliasChoices("MAX_FILE_SIZE_MB", "max_upload_mb"))
 
+    @field_validator("CHROMA_PERSIST_DIRECTORY", "UPLOAD_DIR", "upload_dir")
+    @classmethod
+    def _from_repo_root(cls, value: str) -> str:
+        """Relative folders are relative to the repo root, not to where the server was started."""
+        path = Path(value)
+        return str(path if path.is_absolute() else (ROOT_DIR / path).resolve())
+
     class Config:
-        env_file = ".env"
+        env_file = str(ROOT_DIR / ".env")
         env_file_encoding = "utf-8"
         case_sensitive = True
 

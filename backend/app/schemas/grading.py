@@ -22,3 +22,11 @@ class GradeResult(BaseModel):         # اللي الطالب يشوفه
     feedback: str | None = None
 
     model_config = ConfigDict(from_attributes=True)
+
+class QuestionGrade(BaseModel):     # grade one question by hand
+    score: float
+    feedback: str | None = None
+
+
+class AcceptSuggestion(BaseModel):  # accept the AI suggestion (one question, or all when empty)
+    question_id: str | None = None

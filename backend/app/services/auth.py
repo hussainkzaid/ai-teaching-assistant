@@ -1,7 +1,9 @@
+import hmac
 from datetime import datetime, timezone
 from app.core import security
+from app.core.config import settings
 from app.core.roles import Role
-from app.db import repository
+from app.db import api_repository as repository
 from app.schemas.auth import LoginRequest, RegisterRequest
 
 SELF_REGISTER_ROLES = {Role.student}
@@ -19,8 +21,13 @@ def _issue_tokens(user) -> dict:
       "refresh_token": security.create_refresh_token(user.id),
   }
 
+def _invite_ok(code: str) -> bool:
+  expected = settings.TEACHER_INVITE_CODE
+  return bool(expected) and hmac.compare_digest(code.strip(), expected)
+
 async def register(data: RegisterRequest):
-  if data.role not in SELF_REGISTER_ROLES:
+  # students sign up freely; doctors and TAs need the invite code
+  if data.role not in SELF_REGISTER_ROLES and not _invite_ok(data.invite_code):
     raise RoleNotAllowedError()
   if await repository.get_user_by_email(data.email) is not None:
     raise EmailAlreadyExistsError()
@@ -65,3 +72,6 @@ async def logout(refresh_token: str) -> None:
       jti,
       datetime.fromtimestamp(exp, tz=timezone.utc),
   )
+
+async def get_user(user_id: int):
+  return await repository.get_user_by_id(user_id)

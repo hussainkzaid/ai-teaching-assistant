@@ -2,8 +2,8 @@
 
 MOCK mode (default): everything runs in memory on fake data, so the screens
 work before the API exists.   Real mode:  set  API_BASE_URL=http://localhost:8000
-and  USE_MOCK=0.  The endpoint paths below are a PROPOSAL: confirm them with
-Role 3 and change them here only.
+and  USE_MOCK=0.  Real mode calls the Backend's paths (all under /api) and turns its
+answers into the shapes the pages use (see _content_record, _slides_record, _submission).
 """
 import copy
 import os
@@ -17,6 +17,7 @@ import mock_data
 API_BASE_URL = os.getenv("API_BASE_URL", "http://localhost:8000")
 USE_MOCK = os.getenv("USE_MOCK", "1") != "0"
 TIMEOUT = 120  # generation can take a while
+API = "/api"   # the Backend puts every route under /api
 
 
 
@@ -92,6 +93,40 @@ def _record(kind, draft, created_by):
             "draft": draft, "created_by": created_by, "reject_reason": None}
 
 
+# ------------------------------------------------------------------ real mode: Backend shapes -> page shapes
+_TO_PAGE_STATUS = {"draft": "pending_review", "pending_review": "pending_review", "published": "approved",
+                   "rejected": "rejected"}
+_TO_API_STATUS = {"pending_review": "pending_review", "approved": "published", "rejected": "rejected"}
+
+
+def _content_record(c: dict) -> dict:
+    """Backend ContentDraft -> review record. Ids are "a<id>" for quizzes/exams/assignments."""
+    return {"id": f"a{c['id']}", "kind": "content", "status": _TO_PAGE_STATUS[c["status"]],
+            "course_id": str(c["course_id"]), "draft": c["body"], "created_by": None,
+            "reject_reason": c.get("reject_reason"), "submitted": c.get("submitted")}
+
+
+def _slides_record(p: dict) -> dict:
+    """Backend PresentationDraft -> review record. Ids are "p<id>" for slides."""
+    return {"id": f"p{p['id']}", "kind": "presentation", "status": _TO_PAGE_STATUS[p["status"]],
+            "course_id": str(p["course_id"]), "draft": p["body"], "created_by": None,
+            "reject_reason": p.get("reject_reason")}
+
+
+def _record_path(record_id: str) -> str:
+    """'a12' -> '/reviews/12', 'p3' -> '/reviews/presentations/3'."""
+    kind, num = record_id[0], record_id[1:]
+    return f"{API}/reviews/{num}" if kind == "a" else f"{API}/reviews/presentations/{num}"
+
+
+def _submission(s: dict) -> dict:
+    """Backend Submission -> page shape: answers as {question_id: answer}."""
+    return {"id": str(s["id"]), "record_id": f"a{s['content_id']}", "student": s.get("student"),
+            "student_name": s.get("student_name"), "status": s.get("status"),
+            "answers": {str(a["question_id"]): a["answer"] for a in s.get("answers", [])},
+            "results": s.get("results") or {}}
+
+
 class Api:
     def __init__(self, token: str | None = None, user: dict | None = None):
         self.token, self.user = token, user or {}
@@ -106,7 +141,7 @@ class Api:
         if r.status_code >= 400:
             detail = r.json().get("detail", r.text) if r.headers.get("content-type", "").startswith("application/json") else r.text
             raise ApiError(f"{r.status_code}: {detail}")
-        return r.json()
+        return r.json() if r.content else None  # 204 has no body
 
     # ---------------- auth ----------------
     @staticmethod
@@ -116,12 +151,18 @@ class Api:
             if not u or u["password"] != password:
                 raise ApiError("اسم المستخدم أو كلمة المرور غلط.")
             return Api(token="mock-token", user={"username": username, "role": u["role"], "name": u["name"]})
-        data = Api()._call("POST", "/auth/login", json={"username": username, "password": password})
-        return Api(token=data["access_token"], user=data["user"])  # user = {username, role, name}
+        # the Backend logs in with the email; the login page's first field is the email in real mode
+        data = Api()._call("POST", f"{API}/auth/login", json={"email": username, "password": password})
+        api = Api(token=data["access_token"])
+        me = api._call("GET", f"{API}/auth/me")
+        api.user = {"username": me.get("username") or me.get("email"), "role": me["role"], "name": me["name"],
+                    "email": me.get("email")}
+        api.refresh_token = data.get("refresh_token")
+        return api
 
     @staticmethod
     def signup(username: str, name: str, password: str, role: str = "student",
-               invite_code: str = "") -> "Api":
+               invite_code: str = "", email: str = "", phone: str = "") -> "Api":
         """Create an account and return it logged in. Doctor/TA need an invite code."""
         if USE_MOCK:
             users = _mock_db()["users"]
@@ -131,20 +172,42 @@ class Api:
                 raise ApiError("كود الدعوة غلط.")
             users[username] = {"password": password, "role": role, "name": name}
             return Api(token="mock-token", user={"username": username, "role": role, "name": name})
-        data = Api()._call("POST", "/auth/signup", json={
-            "username": username, "name": name, "password": password,
+        Api()._call("POST", f"{API}/auth/register", json={
+            "name": name, "email": email, "phone": phone, "password": password,
             "role": role, "invite_code": invite_code})
-        return Api(token=data["access_token"], user=data["user"])
+        return Api.login(email, password)
 
     # ---------------- courses ----------------
     def courses(self) -> list[dict]:
-        return mock_data.COURSES if USE_MOCK else self._call("GET", "/courses")
+        if USE_MOCK:
+            return mock_data.COURSES
+        return [{"id": str(c["id"]), "name": c["name"], "code": c.get("code")}
+                for c in self._call("GET", f"{API}/courses/")]
 
     def course_sql_ddl(self, course_id: str) -> str:
         """The SQL sandbox DDL of the course (Role 7), or '' if the course has none."""
         if USE_MOCK:
             return mock_data.COURSE_SQL_DDL.get(course_id, "")
-        return self._call("GET", f"/courses/{course_id}/sql-schema").get("ddl", "")
+        return self._call("GET", f"{API}/courses/{course_id}/sql-schema").get("ddl", "")
+
+    def list_sql_datasets(self, course_id: str) -> list[dict]:
+        """The course's practice SQL tables: [{id, name, created_at}]. Newest one is used for SQL questions."""
+        if USE_MOCK:
+            return [d for d in _mock_db().setdefault("datasets", []) if d["course_id"] == course_id]
+        return self._call("GET", f"{API}/courses/{course_id}/sql-datasets")
+
+    def add_sql_dataset(self, course_id: str, name: str, setup_sql: str) -> dict:
+        """Save CREATE TABLE + INSERT statements for the course. The backend test-runs them first."""
+        if USE_MOCK:
+            if "create table" not in setup_sql.lower():
+                raise ApiError("السكريبت لازم يعمل جدول واحد على الأقل (CREATE TABLE).")
+            ds = {"id": "ds_" + uuid.uuid4().hex[:8], "course_id": course_id, "name": name, "created_at": None}
+            _mock_db().setdefault("datasets", []).append(ds)
+            ddl = ";\n".join(x.strip() for x in setup_sql.split(";") if x.strip().lower().startswith("create"))
+            mock_data.COURSE_SQL_DDL[course_id] = ddl + ";"
+            return {**ds, "ddl": mock_data.COURSE_SQL_DDL[course_id]}
+        return self._call("POST", f"{API}/courses/{course_id}/sql-datasets",
+                          json={"name": name, "setup_sql": setup_sql})
 
     # ---------------- content generation (Role 6) ----------------
     def generate_content(self, payload: dict) -> dict:
@@ -153,46 +216,56 @@ class Api:
             rec = _record("content", mock_data.build_content_draft(payload), self.user.get("username"))
             _mock_db()["records"][rec["id"]] = rec
             return rec
-        return self._call("POST", "/content/generate", json=payload)
+        body = {**payload, "course_id": int(payload["course_id"])}
+        return _content_record(self._call("POST", f"{API}/content/generate", json=body))
 
     def generate_presentation(self, payload: dict) -> dict:
         if USE_MOCK:
             rec = _record("presentation", mock_data.build_presentation_draft(payload), self.user.get("username"))
             _mock_db()["records"][rec["id"]] = rec
             return rec
-        return self._call("POST", "/content/presentation", json=payload)
+        body = {**payload, "course_id": int(payload["course_id"])}
+        return _slides_record(self._call("POST", f"{API}/content/presentation", json=body))
 
     # ---------------- review ----------------
     def list_records(self, status: str | None = None) -> list[dict]:
         if USE_MOCK:
             recs = list(_mock_db()["records"].values())
             return [r for r in recs if status in (None, r["status"])][::-1]
-        return self._call("GET", "/reviews", params={"status": status} if status else None)
+        params = {"status": _TO_API_STATUS[status]} if status else None
+        content = [_content_record(c) for c in self._call("GET", f"{API}/reviews/", params=params)]
+        slides = [_slides_record(p) for p in self._call("GET", f"{API}/reviews/presentations", params=params)]
+        return content + slides
 
     def save_draft(self, record_id: str, draft: dict) -> dict:
         if USE_MOCK:
             _mock_db()["records"][record_id]["draft"] = draft
             return _mock_db()["records"][record_id]
-        return self._call("PUT", f"/reviews/{record_id}", json={"draft": draft})
+        out = self._call("PUT", f"{_record_path(record_id)}/edit", json={"body": draft})
+        return _content_record(out) if record_id[0] == "a" else _slides_record(out)
 
     def approve(self, record_id: str) -> dict:
         if USE_MOCK:
             _mock_db()["records"][record_id]["status"] = "approved"
             return _mock_db()["records"][record_id]
-        return self._call("POST", f"/reviews/{record_id}/approve")
+        out = self._call("POST", f"{_record_path(record_id)}/approve", json={"comment": None})
+        return _content_record(out) if record_id[0] == "a" else _slides_record(out)
 
     def reject(self, record_id: str, reason: str) -> dict:
         if USE_MOCK:
             rec = _mock_db()["records"][record_id]
             rec["status"], rec["reject_reason"] = "rejected", reason
             return rec
-        return self._call("POST", f"/reviews/{record_id}/reject", json={"reason": reason})
+        out = self._call("POST", f"{_record_path(record_id)}/reject", json={"comment": reason})
+        return _content_record(out) if record_id[0] == "a" else _slides_record(out)
 
     # ---------------- files (Role 5 ingests them) ----------------
     def list_files(self, course_id: str) -> list[dict]:
         if USE_MOCK:
             return [f for f in _mock_db()["files"].values() if f["course_id"] == course_id]
-        return self._call("GET", f"/courses/{course_id}/files")
+        return [{"id": str(f["id"]), "course_id": str(f["course_id"]), "name": f["filename"], "size": f.get("size", 0),
+                 "status": f["status"], "chunks": f.get("chunks", 0), "error": f.get("error")}
+                for f in self._call("GET", f"{API}/files/course/{course_id}")]
 
     def upload_file(self, course_id: str, name: str, data: bytes) -> dict:
         if USE_MOCK:
@@ -200,13 +273,15 @@ class Api:
             _mock_db()["files"][fid] = {"id": fid, "course_id": course_id, "name": name, "size": len(data),
                                         "status": "ready", "chunks": max(1, len(data) // 2500)}
             return _mock_db()["files"][fid]
-        return self._call("POST", "/files", data={"course_id": course_id}, files={"file": (name, data)})
+        f = self._call("POST", f"{API}/files/upload", data={"course_id": course_id}, files={"file": (name, data)})
+        return {"id": str(f["id"]), "course_id": str(f["course_id"]), "name": f["filename"], "size": f.get("size", 0),
+                "status": f["status"], "chunks": f.get("chunks", 0)}
 
     def delete_file(self, file_id: str) -> None:
         if USE_MOCK:
             _mock_db()["files"].pop(file_id, None)
             return
-        self._call("DELETE", f"/files/{file_id}")
+        self._call("DELETE", f"{API}/files/{file_id}")
 
     # ---------------- dashboard ----------------
     def stats(self) -> dict:
@@ -220,7 +295,7 @@ class Api:
                     "rejected": sum(r["status"] == "rejected" for r in recs),
                     "submissions": len(subs),
                     "to_grade": sum(any(x["status"] in ("pending", "ai_graded") for x in s["results"].values()) for s in subs)}
-        return self._call("GET", "/stats")
+        return self._call("GET", f"{API}/reviews/stats")
 
     # ---------------- student ----------------
     @staticmethod
@@ -238,7 +313,8 @@ class Api:
         """Approved content for students (answers hidden)."""
         if USE_MOCK:
             return [self._student_view(r) for r in _mock_db()["records"].values() if r["status"] == "approved"][::-1]
-        return self._call("GET", "/tasks")
+        data = self._call("GET", f"{API}/content/published")  # answers already hidden by the Backend
+        return [_content_record(c) for c in data["content"]] + [_slides_record(p) for p in data["presentations"]]
 
     def submit_answers(self, record_id: str, answers: dict[str, str]) -> dict:
         """answers: {question_id: answer}.  mcq / true_false are graded at once; the rest wait for grading."""
@@ -256,7 +332,9 @@ class Api:
                    "student_name": self.user.get("name"), "answers": dict(answers), "results": results}
             _mock_db()["submissions"][sub["id"]] = sub
             return _for_student(sub)
-        return self._call("POST", f"/tasks/{record_id}/submit", json={"answers": answers})
+        body = {"content_id": int(record_id[1:]),
+                "answers": [{"question_id": qid, "answer": a or ""} for qid, a in answers.items()]}
+        return _submission(self._call("POST", f"{API}/submissions/", json=body))
 
     # ---------------- grading (teacher) ----------------
     def list_submissions(self, record_id: str | None = None, only_pending: bool = False) -> list[dict]:
@@ -268,7 +346,10 @@ class Api:
             if only_pending:
                 subs = [x for x in subs if any(r["status"] in ("pending", "ai_graded") for r in x["results"].values())]
             return copy.deepcopy(subs)[::-1]
-        return self._call("GET", "/submissions", params={"record_id": record_id, "only_pending": only_pending})
+        params = {"only_pending": only_pending}
+        if record_id:
+            params["content_id"] = int(record_id[1:])
+        return [_submission(x) for x in self._call("GET", f"{API}/submissions/", params=params)]
 
     def grade_answer(self, submission_id: str, question_id: str, score: float, feedback: str = "") -> dict:
         """Teacher gives a manual grade to one answer (short_answer / essay / sql)."""
@@ -280,8 +361,8 @@ class Api:
             r.update(status="graded", score=float(score), feedback=feedback.strip(), graded_by=self.user.get("username"))
             r.pop("ai_error", None)
             return sub
-        return self._call("PUT", f"/submissions/{submission_id}/grade/{question_id}",
-                          json={"score": score, "feedback": feedback})
+        return _submission(self._call("PUT", f"{API}/grading/{submission_id}/questions/{question_id}",
+                                      json={"score": score, "feedback": feedback}))
 
     def approve_submission(self, submission_id: str, question_id: str | None = None) -> dict:
         """Accept the AI's provisional grade as final (one question, or every ai_graded one in the submission)."""
@@ -291,8 +372,8 @@ class Api:
                 if r["status"] == "ai_graded" and question_id in (None, qid):
                     r.update(status="graded", approved_by=self.user.get("username"))
             return sub
-        path = f"/submissions/{submission_id}/approve"
-        return self._call("POST", path, json={"question_id": question_id})
+        return _submission(self._call("POST", f"{API}/grading/{submission_id}/accept",
+                                      json={"question_id": question_id}))
 
     def regrade_submission(self, submission_id: str) -> dict:
         """Run the AI grader again on the answers that are not final yet."""
@@ -303,10 +384,11 @@ class Api:
                 if q["question_type"] in MANUAL_TYPES and sub["results"][q["id"]]["status"] != "graded":
                     sub["results"][q["id"]] = mock_ai_grade(q, sub["answers"].get(q["id"], ""))
             return sub
-        return self._call("POST", f"/submissions/{submission_id}/regrade")
+        self._call("POST", f"{API}/grading/{submission_id}/propose")
+        return _submission(self._call("GET", f"{API}/submissions/{submission_id}"))
 
     def my_submissions(self) -> list[dict]:
         if USE_MOCK:
             return [_for_student(s) for s in _mock_db()["submissions"].values()
                     if s["student"] == self.user.get("username")][::-1]
-        return self._call("GET", "/submissions/me")
+        return [_submission(x) for x in self._call("GET", f"{API}/submissions/me")]

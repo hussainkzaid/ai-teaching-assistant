@@ -24,7 +24,7 @@ async def register(data: RegisterRequest):
   except auth_service.RoleNotAllowedError:
     raise HTTPException(
         status_code=status.HTTP_403_FORBIDDEN,
-        detail="This role can't self-register",
+        detail="This role needs a valid invite code",
     )
   except auth_service.EmailAlreadyExistsError:
     raise HTTPException(
@@ -53,3 +53,7 @@ async def refresh(data: RefreshRequest):
 )
 async def logout(data: RefreshRequest):
   await auth_service.logout(data.refresh_token)
+
+@router.get("/me", response_model=UserOut)
+async def me(user=Depends(get_current_user)):
+  return user
