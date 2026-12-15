@@ -22,6 +22,8 @@ langchain-text-splitters==0.3.4
 groq==0.15.0
 google-generativeai==0.8.3
 openai==1.59.3
+langchain-groq==0.2.3
+langchain-openai==0.2.14
 
 # ======================
 # Vector DB & Embeddings
