@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 import unittest
 
-from backend.app.grading import (
+from app.grading import (
     FixtureConfigurationError,
     SQLJudge,
     SQLTestCase,
@@ -111,6 +111,25 @@ class SQLJudgeTests(unittest.TestCase):
             with self.subTest(query=query):
                 result = SQLJudge((make_case(),)).grade(query)
                 self.assertEqual(result.case_results[0].status, "blocked")
+
+    def test_common_string_and_pattern_functions_are_allowed(self) -> None:
+        for query in (
+            "SELECT department, COUNT(*) FROM students WHERE department LIKE '%S' GROUP BY department",
+            "SELECT department, COUNT(*) FROM students WHERE department GLOB '?S' GROUP BY department",
+            "SELECT rtrim(ltrim(department)), COUNT(*) FROM students GROUP BY department",
+            "SELECT printf('%s', department), COUNT(*) FROM students GROUP BY department",
+            "SELECT iif(department = 'CS', 'CS', 'IS'), COUNT(*) FROM students GROUP BY department",
+        ):
+            with self.subTest(query=query):
+                result = SQLJudge((make_case(),)).grade(query)
+                self.assertEqual(result.score_percent, 100.0)
+
+    def test_group_concat_is_allowed(self) -> None:
+        case = make_case(expected_rows=(("CS,CS,IS",),), ordered=True)
+        result = SQLJudge((case,)).grade(
+            "SELECT group_concat(department) FROM (SELECT department FROM students ORDER BY student_id)"
+        )
+        self.assertEqual(result.score_percent, 100.0)
 
     def test_multiple_statements_cannot_run(self) -> None:
         result = SQLJudge((make_case(),)).grade(
