@@ -39,6 +39,11 @@ class Settings(BaseSettings):
     NVIDIA_MODEL: str = "meta/llama-3.3-70b-instruct"
     OPENAI_MODEL: str = "gpt-4o-mini"
     LLM_MAX_RETRIES: int = 3
+    # Room for the whole answer. Reasoning models (openai/gpt-oss) also spend tokens thinking,
+    # and a quiz of many questions stopped half-way at the provider's default limit.
+    LLM_MAX_TOKENS: int = 16384
+    # For reasoning models on Groq (openai/gpt-oss-*): low | medium | high. Low keeps tokens for the answer.
+    GROQ_REASONING_EFFORT: str = "low"
     LLM_TIMEOUT_SECONDS: int = 90
 
     # Accounts
