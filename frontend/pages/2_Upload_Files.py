@@ -1,4 +1,5 @@
-"""Upload course files (PDF / DOCX / PPTX). Role 5 turns them into searchable chunks."""
+"""Upload course files (PDF / DOCX / PPTX). Role 5 turns them into searchable chunks.
+Also: the course's practice SQL tables, used for SQL questions and SQL grading."""
 import streamlit as st
 
 from api_client import ApiError
@@ -65,6 +66,37 @@ with st.container(border=True):
             if c[4].button("حذف", key=f"del_{f['id']}"):
                 try:
                     api.delete_file(f["id"])
+                    st.rerun()
+                except ApiError as err:
+                    st.error(str(err))
+
+# ---------------------------------------------------------------- SQL tables
+with st.container(border=True):
+    section("جداول SQL للمادة",
+            "الجداول والبيانات اللي أسئلة SQL بتتكتب عليها وبتتصحح عليها. بتتكتب مرة واحدة للمادة، وآخر واحدة هي اللي بتستخدم.")
+    datasets = api.list_sql_datasets(course_id)
+    if datasets:
+        for d in datasets:
+            st.markdown(f"🗄️ {d['name']}")
+        ddl = api.course_sql_ddl(course_id)
+        if ddl:
+            with st.expander("شكل الجداول الحالية"):
+                st.code(ddl, language="sql")
+    else:
+        st.info("لسه مفيش جداول SQL للمادة دي، فمينفعش تعمل أسئلة SQL.")
+
+    with st.form("sql_dataset", clear_on_submit=True):
+        name = st.text_input("اسم مجموعة الجداول", placeholder="مثلاً: University")
+        setup_sql = st.text_area("سكريبت SQL", height=220,
+                                 placeholder="CREATE TABLE students (id INTEGER PRIMARY KEY, name TEXT);\n"
+                                             "INSERT INTO students VALUES (1, 'Sara'), (2, 'Omar');")
+        if st.form_submit_button("حفظ الجداول", type="primary"):
+            if len(name.strip()) < 2 or len(setup_sql.strip()) < 10:
+                st.error("اكتب اسم وسكريبت SQL.")
+            else:
+                try:
+                    api.add_sql_dataset(course_id, name.strip(), setup_sql)
+                    st.session_state["up_msg"] = "اتحفظت الجداول، وهي اللي هتستخدم في أسئلة SQL الجاية."
                     st.rerun()
                 except ApiError as err:
                     st.error(str(err))

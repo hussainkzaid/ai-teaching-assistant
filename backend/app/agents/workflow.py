@@ -8,12 +8,17 @@ the API layer reads what is needed, calls run_task, and saves the result.
     run_task("create_presentation", PresentationRequest)   -> PresentationDraft dict (Role 6)
     run_task("grade_text", {...})                          -> suggested grade        (Role 7)
     run_task("grade_sql", {...})                           -> suggested grade        (Role 7)
+    run_task("grade_submission", {content, answers})       -> suggested grade for a whole submission
+
+run_task is async (the Backend awaits it); the model calls run in a worker thread.
+"generate_content" is accepted as another name for "create_content".
 
 A suggested grade is always a suggestion: a doctor or TA must approve it.
 """
 
 from __future__ import annotations
 
+import asyncio
 from typing import Any
 
 
@@ -21,7 +26,14 @@ class WorkflowError(RuntimeError):
     """An AI task could not run (model error, bad model output, missing module)."""
 
 
-def run_task(task: str, context: dict[str, Any]) -> dict[str, Any]:
+async def run_task(task: str, context: dict[str, Any]) -> dict[str, Any]:
+    return await asyncio.to_thread(_run_task_sync, task, context)
+
+
+def _run_task_sync(task: str, context: dict[str, Any]) -> dict[str, Any]:
+    task = TASK_ALIASES.get(task, task)
+    if task in ("create_content", "create_presentation") and "course_id" in context:
+        context = {**context, "course_id": str(context["course_id"])}  # Role 6 schemas use a string id
     try:
         if task == "create_content":
             from app.agents.content_generation import run_content_task
@@ -35,6 +47,8 @@ def run_task(task: str, context: dict[str, Any]) -> dict[str, Any]:
             return _grade_text(**context)
         if task == "grade_sql":
             return _grade_sql(**context)
+        if task == "grade_submission":
+            return _grade_submission(**context)
     except WorkflowError:
         raise
     except ImportError as err:
@@ -42,6 +56,9 @@ def run_task(task: str, context: dict[str, Any]) -> dict[str, Any]:
     except Exception as err:  # model / network / validation errors become one error type for the API
         raise WorkflowError(f"{type(err).__name__}: {err}") from err
     raise WorkflowError(f"Unknown task '{task}'")
+
+
+TASK_ALIASES = {"generate_content": "create_content", "generate_presentation": "create_presentation"}
 
 
 def _scale(percent: float, max_points: float) -> float:
@@ -100,4 +117,39 @@ def _grade_sql(query: str, max_points: float, test_case: dict[str, Any]) -> dict
                                "feedback": c.feedback} for c in result.case_results]},
         "grader": "ai_sql",
         "model_name": None,
+    }
+
+
+def _norm(text: Any) -> str:
+    return " ".join(str(text or "").strip().casefold().split()).rstrip(".")
+
+
+def _grade_submission(content: dict[str, Any], answers: list[dict[str, Any]]) -> dict[str, Any]:
+    """Suggested grade for one submission of a Role 6 draft.
+    content = ContentDraft dict (questions with id, question_type, model_answer, rubric, points).
+    answers = [{"question_id": ..., "answer": ...}].
+    mcq / true_false are compared to the model answer; short_answer / essay go to the text grader;
+    sql is left for the doctor/TA (no instructor test data here), so it gets 0 and needs_review."""
+    given = {str(a.get("question_id")): a.get("answer", "") for a in answers}
+    items, total = [], 0.0
+    for q in content.get("questions", []):
+        qid, qtype, mx = str(q.get("id")), q.get("question_type"), float(q.get("points") or 0)
+        answer = given.get(qid, "")
+        if qtype in ("mcq", "true_false"):
+            ok = _norm(answer) != "" and _norm(answer) == _norm(q.get("model_answer"))
+            item = {"question_id": qid, "score": mx if ok else 0.0, "max": mx,
+                    "feedback": "Correct." if ok else "Not correct."}
+        elif qtype in ("short_answer", "essay"):
+            r = _grade_text(question=q.get("question_text", ""), answer=answer, max_points=mx,
+                            rubric=q.get("rubric"))
+            item = {"question_id": qid, "score": r["score"], "max": mx, "feedback": r["feedback"]}
+        else:
+            item = {"question_id": qid, "score": 0.0, "max": mx, "needs_review": True,
+                    "feedback": "SQL answer: grade it by hand or with the course SQL tables."}
+        total += item["score"]
+        items.append(item)
+    return {
+        "score": total,
+        "feedback": "\n".join(f"{i['question_id']}: {i['feedback']}" for i in items),
+        "details": items,
     }

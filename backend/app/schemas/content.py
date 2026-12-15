@@ -1,4 +1,5 @@
 from enum import Enum
+from typing import Literal, Optional
 
 from pydantic import BaseModel, ConfigDict
 
@@ -24,6 +25,12 @@ class ContentRequest(BaseModel):
     content_type: ContentType
     topic: str
     difficulty: Difficulty
+    # Needed by the content generator (Role 6 ContentRequest); defaults keep old requests working.
+    num_questions: int = 5
+    question_types: list[Literal["mcq", "true_false", "short_answer", "essay", "sql"]] = ["mcq", "short_answer"]
+    points_per_question: float = 2.0
+    language: Literal["auto", "en", "ar"] = "auto"
+    extra_instructions: Optional[str] = None
 
 
 class ContentDraft(BaseModel):

@@ -63,7 +63,7 @@ ai-teaching-assistant/
 ### 1. Clone the repository
 
 ```bash
-git clone https://github.com/abdulaziz-ahmed-0/ai-teaching-assistant.git
+git clone https://github.com/hussainkzaid/ai-teaching-assistant.git
 cd ai-teaching-assistant
 ```
 
@@ -91,19 +91,54 @@ pip install -r requirements.txt
 cp .env.example .env
 ```
 
-افتح ملف `.env` وحط الـ API Keys بتاعتك (على الأقل Groq أو Gemini).
+افتح ملف `.env` وحط فيه:
 
-### 5. Run the Backend
+- مفتاح Groq أو Gemini للموديل (`GROQ_API_KEY` أو `GOOGLE_API_KEY`، واختار المزوّد في `DEFAULT_LLM_PROVIDER`).
+- `GOOGLE_API_KEY` لازم في كل الأحوال، لأن الـ embeddings بتاعة Gemini.
+- `TEACHER_INVITE_CODE`: الكود اللي الدكتور والمعيد بيكتبوه وقت إنشاء الحساب.
+- `JWT_SECRET_KEY`: أي نص طويل عشوائي.
+
+ملف `.env` بيتقرا من أول الريبو، سواء شغّلت من أول الريبو أو من `backend`.
+
+### 5. Database
+
+```bash
+docker compose up -d postgres
+alembic upgrade head
+python scripts/seed_data.py
+```
+
+الأوامر دي بتتشغل من أول الريبو. آخر أمر بيعمل مادة تجربة وحسابات: `doctor` و`ta` و`student1` و`student2`، وكلمة السر `ChangeMe123!` (أو `SEED_PASSWORD` لو حاططه).
+
+### 6. Run the Backend
 
 ```bash
 cd backend
 uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
 ```
 
-### 6. Run the Frontend (in another terminal)
+افتح http://localhost:8000/docs عشان تشوف كل المسارات. كل المسارات بتبدأ بـ `/api`.
+
+### 7. Run the Frontend (in another terminal)
 
 ```bash
 streamlit run frontend/app.py
+```
+
+الواجهة بتشتغل على بيانات وهمية لوحدها. عشان تكلّم السيرفر الحقيقي (لسه مسارات `api_client.py` محتاجة تتظبط على مسارات الـ Backend):
+
+```bash
+# Linux / Mac
+USE_MOCK=0 API_BASE_URL=http://localhost:8000 streamlit run frontend/app.py
+
+# Windows (PowerShell)
+$env:USE_MOCK="0"; $env:API_BASE_URL="http://localhost:8000"; streamlit run frontend/app.py
+```
+
+### 8. Tests
+
+```bash
+pytest
 ```
 
 ---

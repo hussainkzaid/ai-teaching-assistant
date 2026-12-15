@@ -188,6 +188,32 @@ def ingest_file(
     }
 
 
+def delete_file_chunks(course_id: str | int, file_id: str | int) -> int:
+    """Remove every chunk of one file from its course collection. Returns how many were removed.
+
+    Called by the backend when a doctor/TA deletes a course file. No embeddings are needed to delete.
+    """
+    clean_course_id = str(course_id).strip()
+    clean_file_id = str(file_id).strip()
+    if not clean_course_id or not clean_file_id:
+        raise ValueError("course_id and file_id are required")
+    if not Path(settings.CHROMA_PERSIST_DIRECTORY).is_dir():
+        return 0
+
+    vectorstore = Chroma(
+        collection_name=get_collection_name(clean_course_id),
+        persist_directory=settings.CHROMA_PERSIST_DIRECTORY,
+    )
+    existing = vectorstore.get(
+        where={"$and": [{"course_id": clean_course_id}, {"file_id": clean_file_id}]},
+        include=[],
+    )
+    ids = existing.get("ids", [])
+    if ids:
+        vectorstore.delete(ids=ids)
+    return len(ids)
+
+
 if __name__ == "__main__":
     data_dir = Path("data")
     for file in sorted(data_dir.iterdir()):

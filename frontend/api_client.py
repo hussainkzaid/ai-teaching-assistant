@@ -146,6 +146,25 @@ class Api:
             return mock_data.COURSE_SQL_DDL.get(course_id, "")
         return self._call("GET", f"/courses/{course_id}/sql-schema").get("ddl", "")
 
+    def list_sql_datasets(self, course_id: str) -> list[dict]:
+        """The course's practice SQL tables: [{id, name, created_at}]. Newest one is used for SQL questions."""
+        if USE_MOCK:
+            return [d for d in _mock_db().setdefault("datasets", []) if d["course_id"] == course_id]
+        return self._call("GET", f"/courses/{course_id}/sql-datasets")
+
+    def add_sql_dataset(self, course_id: str, name: str, setup_sql: str) -> dict:
+        """Save CREATE TABLE + INSERT statements for the course. The backend test-runs them first."""
+        if USE_MOCK:
+            if "create table" not in setup_sql.lower():
+                raise ApiError("السكريبت لازم يعمل جدول واحد على الأقل (CREATE TABLE).")
+            ds = {"id": "ds_" + uuid.uuid4().hex[:8], "course_id": course_id, "name": name, "created_at": None}
+            _mock_db().setdefault("datasets", []).append(ds)
+            ddl = ";\n".join(x.strip() for x in setup_sql.split(";") if x.strip().lower().startswith("create"))
+            mock_data.COURSE_SQL_DDL[course_id] = ddl + ";"
+            return {**ds, "ddl": mock_data.COURSE_SQL_DDL[course_id]}
+        return self._call("POST", f"/courses/{course_id}/sql-datasets",
+                          json={"name": name, "setup_sql": setup_sql})
+
     # ---------------- content generation (Role 6) ----------------
     def generate_content(self, payload: dict) -> dict:
         """payload = ContentRequest as dict.  Returns a review record."""
