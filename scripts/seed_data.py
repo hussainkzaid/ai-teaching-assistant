@@ -64,7 +64,7 @@ DEMO_QUIZ = [
         "choices": ["WHERE", "HAVING", "ORDER BY", "GROUP BY"],
         "answer_key": "WHERE",
         "max_score": 1,
-        "sources": [{"file": "lecture_03.pdf", "page": 7}],
+        "sources": [{"source_id": "S1", "file_name": "lecture_03.pdf", "page": 7}],
     },
     {
         "qtype": "short_answer",
@@ -77,7 +77,7 @@ DEMO_QUIZ = [
             {"criterion": "Foreign key references another table's key", "points": 2},
         ],
         "max_score": 4,
-        "sources": [{"file": "lecture_02.pdf", "page": 12}],
+        "sources": [{"source_id": "S1", "file_name": "lecture_02.pdf", "page": 12}],
     },
     {
         "qtype": "sql",

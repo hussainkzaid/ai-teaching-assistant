@@ -95,7 +95,7 @@ if kind == "content":
             sub_title("المصادر")
             for s in q["sources"]:
                 where = f"{s.get('file_name') or 'unknown'}" + (f" · p.{s['page']}" if s.get("page") is not None else "")
-                st.markdown(f'<div class="src"><b>{s["source_id"]}</b> · {where}<br>{s.get("snippet") or ""}</div>',
+                st.markdown(f'<div class="src"><b>{s.get("source_id") or ""}</b> · {where}<br>{s.get("snippet") or ""}</div>',
                             unsafe_allow_html=True)
             if editable:
                 st.divider()
@@ -117,7 +117,7 @@ else:
             st.divider()
             sub_title("المصادر")
             for src in s["sources"]:
-                st.markdown(f'<div class="src"><b>{src["source_id"]}</b> · {src.get("file_name")} · p.{src.get("page")}</div>',
+                st.markdown(f'<div class="src"><b>{src.get("source_id") or ""}</b> · {src.get("file_name")} · p.{src.get("page")}</div>',
                             unsafe_allow_html=True)
             if editable:
                 st.divider()

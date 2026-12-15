@@ -27,7 +27,7 @@ def solve(task: dict):
         st.rerun()
     st.markdown(f"## {d['title']}")
     chips([("النوع", CONTENT_NAMES[d["content_type"]]), ("عدد الأسئلة", len(d["questions"])),
-           ("الدرجة الكلية", f"{d['total_points']:g}")])
+           ("الدرجة الكلية", f"{d.get('total_points', sum(q.get('points', 0) for q in d['questions'])):g}")])
     answers = {}
     with st.form(f"solve_{task['id']}"):
         for i, q in enumerate(d["questions"], 1):
@@ -104,7 +104,7 @@ with tab_tasks:
                 a, b = st.columns([4, 1])
                 a.markdown(f"**{d['title']}**")
                 a.markdown(f"<span class='muted'>{CONTENT_NAMES[d['content_type']]} · {len(d['questions'])} سؤال · "
-                           f"{d['total_points']:g} درجة</span>", unsafe_allow_html=True)
+                           f"{d.get('total_points', sum(q.get('points', 0) for q in d['questions'])):g} درجة</span>", unsafe_allow_html=True)
                 if done:
                     b.markdown('<span class="badge b-approved">اتسلّمت</span>', unsafe_allow_html=True)
                 elif b.button("ابدأ", key=f"start_{t['id']}", type="primary"):

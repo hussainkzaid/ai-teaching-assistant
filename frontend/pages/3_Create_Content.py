@@ -29,7 +29,7 @@ def show_result(rec: dict):
     with st.container(border=True):
         st.success(f"اتعملت المسودة: {d['title']}")
         if rec["kind"] == "content":
-            chips([("عدد الأسئلة", len(d["questions"])), ("مجموع الدرجات", f"{d['total_points']:g}"),
+            chips([("عدد الأسئلة", len(d["questions"])), ("مجموع الدرجات", f"{d.get('total_points', sum(q.get('points', 0) for q in d['questions'])):g}"),
                    ("النوع", CONTENT_TYPES[d["content_type"]]), ("الصعوبة", DIFFICULTY[d["difficulty"]])])
         else:
             chips([("عدد الشرائح", len(d["slides"]))])
