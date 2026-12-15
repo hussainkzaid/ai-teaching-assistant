@@ -129,6 +129,7 @@ class CourseFile(Base):
     size_bytes: Mapped[int | None] = mapped_column(Integer)
     status: Mapped[str] = mapped_column(String(20), default="uploaded", server_default="uploaded")
     error: Mapped[str | None] = mapped_column(Text)  # filled by RAG ingest (Role 5) if processing fails
+    chunks: Mapped[int | None] = mapped_column(Integer)  # how many chunks ingestion stored
     uploaded_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=_now())
 
     course: Mapped[Course] = relationship(back_populates="files")
@@ -280,6 +281,7 @@ class ProposedGrade(Base):
     explanation: Mapped[str | None] = mapped_column(Text)  # for the reviewer: why this score
     grader: Mapped[str] = mapped_column(String(10))
     model_name: Mapped[str | None] = mapped_column(String(100))
+    details: Mapped[dict | None] = mapped_column(JSON)  # per-criterion / per-test-case breakdown for the reviewer
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=_now())
 
     answer: Mapped[Answer] = relationship(back_populates="proposed_grades")

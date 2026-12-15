@@ -185,12 +185,15 @@ def add_course_file(
     return f
 
 
-def set_file_status(db: Session, file_id: int, status: str, error: str | None = None) -> CourseFile:
+def set_file_status(db: Session, file_id: int, status: str, error: str | None = None,
+                    chunks: int | None = None) -> CourseFile:
     f = db.get(CourseFile, file_id)
     if f is None:
         raise RepositoryError(f"File {file_id} not found")
     f.status = status
     f.error = error
+    if chunks is not None:
+        f.chunks = chunks
     return f
 
 
@@ -586,6 +589,7 @@ def save_proposed_grade(
     feedback: str | None = None,
     explanation: str | None = None,
     model_name: str | None = None,
+    details: dict[str, Any] | None = None,
 ) -> ProposedGrade:
     """Store the AI's suggested grade (from Role 7's SuggestedGrade). Not visible to students."""
     answer = db.get(Answer, answer_id)
@@ -596,7 +600,7 @@ def save_proposed_grade(
         raise RepositoryError(f"Score {score} is outside 0..{answer.question.max_score}")
     pg = ProposedGrade(
         answer_id=answer_id, score=score, grader=grader,
-        feedback=feedback, explanation=explanation, model_name=model_name,
+        feedback=feedback, explanation=explanation, model_name=model_name, details=details,
     )
     db.add(pg)
     db.flush()
