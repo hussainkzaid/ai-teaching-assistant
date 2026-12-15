@@ -531,6 +531,7 @@ def _release_if_done(db: Session, sub: Submission, actor_id: int | None) -> None
     db.flush()
     if sub.status != "released" and sub.answers and all(x.approved_grade is not None for x in sub.answers):
         repo.release_results(db, sub.id, actor_id)
+        db.flush()  # callers expire() the submission next; unflushed changes would be lost
 
 
 async def create_submission(content_id: int, answers: list[dict], student_id: int) -> NS:

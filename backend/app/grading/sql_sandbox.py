@@ -104,7 +104,8 @@ class SQLiteSandbox:
             try:
                 cursor = connection.execute(query)
                 rows = cursor.fetchmany(self._max_result_rows + 1)
-            except sqlite3.Error as exc:
+            except (sqlite3.Error, sqlite3.Warning) as exc:
+                # Python 3.10/3.11 raise sqlite3.Warning (not Error) for "SELECT ...; DROP ..."
                 raise self._query_failure(exc, deadline) from exc
 
             if len(rows) > self._max_result_rows:
@@ -150,7 +151,7 @@ class SQLiteSandbox:
 
     @staticmethod
     def _query_failure(
-        error: sqlite3.Error,
+        error: sqlite3.Error | sqlite3.Warning,
         deadline: float,
     ) -> _StudentQueryFailure:
         """Translate SQLite errors to sanitized student-facing statuses."""
