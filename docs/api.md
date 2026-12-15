@@ -66,4 +66,4 @@ SQL questions are graded on the course's SQL dataset. The expected rows are save
 
 - Doctor and TA sign-up needs `TEACHER_INVITE_CODE` in `.env`. Empty means students only.
 - `AUTO_ENROLL_ON_SIGNUP=true` puts every new account in every course. This is for the demo; turn it off for real use.
-- Deleting a file removes it from disk and the database. Its chunks stay in Chroma until RAG adds a delete function.
+- Deleting a file removes it from disk, the database and Chroma (`rag.ingest.delete_file_chunks`).

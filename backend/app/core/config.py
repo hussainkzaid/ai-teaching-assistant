@@ -1,7 +1,13 @@
 from functools import lru_cache
+from pathlib import Path
 from typing import Optional
 
+from pydantic import field_validator
 from pydantic_settings import BaseSettings
+
+# Repo root (the folder that has .env, alembic.ini, backend/, frontend/).
+# Fixed paths, so the settings are the same whether you start from the root or from backend/.
+ROOT_DIR = Path(__file__).resolve().parents[3]
 
 
 class Settings(BaseSettings):
@@ -55,8 +61,15 @@ class Settings(BaseSettings):
     LANGCHAIN_API_KEY: Optional[str] = None
     LANGCHAIN_PROJECT: str = "ai-teaching-assistant"
 
+    @field_validator("CHROMA_PERSIST_DIRECTORY", "UPLOAD_DIR")
+    @classmethod
+    def _from_repo_root(cls, value: str) -> str:
+        """Relative folders are relative to the repo root, not to where the server was started."""
+        path = Path(value)
+        return str(path if path.is_absolute() else (ROOT_DIR / path).resolve())
+
     class Config:
-        env_file = ".env"
+        env_file = str(ROOT_DIR / ".env")
         env_file_encoding = "utf-8"
         case_sensitive = True
 

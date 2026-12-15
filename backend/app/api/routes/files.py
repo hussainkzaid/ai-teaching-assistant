@@ -89,8 +89,13 @@ def delete_file(file_id: str, user: User = Depends(require_staff), db: Session =
     if f is None:
         raise not_found("الملف")
     check_course_access(db, user, f.course_id, staff=True)
-    path = f.storage_path
+    path, course_id = f.storage_path, f.course_id
     repo.delete_course_file(db, f.id, user.id)
     file_storage.delete(path)
-    # NOTE: the file's chunks stay in Chroma until RAG (Role 5) adds a delete function.
+    try:  # remove its chunks so generation stops using it (Role 5)
+        from app.rag.ingest import delete_file_chunks
+
+        delete_file_chunks(course_id, f.id)
+    except Exception as err:  # noqa: BLE001 - the file is gone either way; log and continue
+        log.warning("Could not remove chunks of file %s from Chroma: %s", f.id, err)
     return {"deleted": file_id}
