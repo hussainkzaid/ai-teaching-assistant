@@ -1,3 +1,12 @@
+"""Manual check from the terminal (asks you to type a question). Not a pytest test.
+
+Run from the repo root:  python scripts/try_course_qa.py
+"""
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "backend"))
+
 from app.rag.course_qa import answer_question
 
 

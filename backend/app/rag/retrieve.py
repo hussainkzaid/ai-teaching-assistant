@@ -3,10 +3,8 @@
 Owner: Role 5 - RAG / LLM
 Does: Search course material by meaning, filtered by course.
 
-TODO:
-- retrieve(query, course_id, k) -> chunks with sources
-"""
-"""Course-scoped dense retrieval over the collections produced by ingest.py.
+    retrieve(query, course_id, k)            -> list[RetrievedChunk]   (used by course_qa)
+    retrieve_documents(course_id, query, k)  -> list[Document]         (used by content_generation)
 
 SECURITY PRECONDITION: Collections contain ONLY approved materials. The
 existing ingest.py has no approval metadata, so this cannot be verified here.
@@ -17,33 +15,33 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
-from dotenv import load_dotenv
 from langchain_chroma import Chroma
+from langchain_core.documents import Document
 from langchain_google_genai import GoogleGenerativeAIEmbeddings
 
-from .ingest import CHROMA_DIR, get_collection_name
+from app.core.config import settings
+
+from .ingest import get_collection_name
 from .schemas import RetrievedChunk
 
-
-ROOT_DIR = Path(__file__).resolve().parents[3]
-
-load_dotenv(ROOT_DIR / ".env")
-
-EMBEDDING_MODEL = "models/gemini-embedding-001"
 
 class RetrievalError(RuntimeError):
     pass
 
 @lru_cache(maxsize=1)
 def _embeddings() -> GoogleGenerativeAIEmbeddings:
-    return GoogleGenerativeAIEmbeddings(model=EMBEDDING_MODEL)
+    # Same model and key as ingest.py, so the query vectors match the stored ones.
+    return GoogleGenerativeAIEmbeddings(
+        model=settings.EMBEDDING_MODEL,
+        google_api_key=settings.GOOGLE_API_KEY,
+    )
 
 @lru_cache(maxsize=32)
 def _store(course_id: str) -> Chroma:
     return Chroma(
         collection_name=get_collection_name(course_id),
         embedding_function=_embeddings(),
-        persist_directory=CHROMA_DIR,
+        persist_directory=settings.CHROMA_PERSIST_DIRECTORY,
     )
 
 def retrieve(query: str, course_id: str, k: int = 5) -> list[RetrievedChunk]:
@@ -58,7 +56,7 @@ def retrieve(query: str, course_id: str, k: int = 5) -> list[RetrievedChunk]:
         raise ValueError("course_id must be a nonempty canonical string")
     if isinstance(k, bool) or not isinstance(k, int) or not 1 <= k <= 50:
         raise ValueError("k must be an integer from 1 to 50")
-    if not Path(CHROMA_DIR).is_dir():
+    if not Path(settings.CHROMA_PERSIST_DIRECTORY).is_dir():
         return []
     try:
         store = _store(course_id)
@@ -87,3 +85,14 @@ def retrieve(query: str, course_id: str, k: int = 5) -> list[RetrievedChunk]:
             distance=float(distance),
         ))
     return output
+
+
+def retrieve_documents(course_id: str | int, query: str, k: int = 5) -> list[Document]:
+    """Same search in the shape content_generation expects: retriever(course_id, query, k)."""
+    return [
+        Document(
+            page_content=c.content,
+            metadata={"course_id": c.course_id, "source": c.source, "page": c.page},
+        )
+        for c in retrieve(query, str(course_id).strip(), k=k)
+    ]
