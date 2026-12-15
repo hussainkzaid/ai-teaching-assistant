@@ -1,6 +1,7 @@
 from functools import lru_cache
 from typing import Optional
 
+from pydantic import AliasChoices, Field
 from pydantic_settings import BaseSettings
 
 
@@ -54,6 +55,18 @@ class Settings(BaseSettings):
     LANGCHAIN_TRACING_V2: bool = False
     LANGCHAIN_API_KEY: Optional[str] = None
     LANGCHAIN_PROJECT: str = "ai-teaching-assistant"
+
+    # ------------------------------------------------------------------
+    # Names used by the Backend code (Role 3, Mohamed). Read from the same .env
+    # keys as above, so there is one value for each setting.
+    # ------------------------------------------------------------------
+    app_name: str = Field(default="AI Teaching Assistant", validation_alias=AliasChoices("APP_NAME", "app_name"))
+    secret_key: str = Field(default="change-me-jwt-secret", validation_alias=AliasChoices("JWT_SECRET_KEY", "secret_key"))
+    algorithm: str = Field(default="HS256", validation_alias=AliasChoices("JWT_ALGORITHM", "algorithm"))
+    access_token_expire_minutes: int = Field(default=60, validation_alias=AliasChoices("ACCESS_TOKEN_EXPIRE_MINUTES", "access_token_expire_minutes"))
+    refresh_token_expire_days: int = Field(default=30, validation_alias=AliasChoices("REFRESH_TOKEN_EXPIRE_DAYS", "refresh_token_expire_days"))
+    upload_dir: str = Field(default="./uploads", validation_alias=AliasChoices("UPLOAD_DIR", "upload_dir"))
+    max_upload_mb: int = Field(default=20, validation_alias=AliasChoices("MAX_FILE_SIZE_MB", "max_upload_mb"))
 
     class Config:
         env_file = ".env"

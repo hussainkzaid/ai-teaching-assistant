@@ -1,1 +1,0 @@
-# AI Teaching Assistant - Backend

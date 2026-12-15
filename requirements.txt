@@ -44,6 +44,7 @@ alembic==1.14.0
 # Auth & Security
 # ======================
 python-jose[cryptography]==3.3.0
+PyJWT==2.15.1
 passlib[bcrypt]==1.7.4
 bcrypt==4.2.1
 

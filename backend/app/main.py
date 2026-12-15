@@ -1,57 +1,48 @@
-from fastapi import FastAPI, Request
-from fastapi.middleware.cors import CORSMiddleware
+from fastapi import FastAPI,Request
+import logging
 from fastapi.responses import JSONResponse
-
-from app.api.routes import auth, content, courses, files, grading, reviews, submissions
+from starlette.exceptions import HTTPException as StarletteHTTPException
+from app.api.routes import auth, content, course, file, grading, review, submission
 from app.core.config import settings
-from app.db.repository import RepositoryError
-from app.services.file_storage import StorageError
+from app.core.swagger import configure_swagger
 
-app = FastAPI(
-    title=settings.APP_NAME,
-    description="AI Teaching Assistant API for professors and TAs",
-    version="0.1.0",
-    docs_url="/docs",
-    redoc_url="/redoc",
-)
+app = FastAPI()
 
-# CORS - allow Streamlit frontend
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=["*"],  # في الإنتاج حدد الدومين
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
+logger = logging.getLogger(__name__)
+configure_swagger(app, title=settings.app_name)
 
+for r in (auth, course, file, content, review, submission, grading):
+  app.include_router(r.router, prefix="/api")
 
-@app.get("/")
-async def root():
-    return {
-        "message": "AI Teaching Assistant API is running",
-        "version": "0.1.0",
-        "docs": "/docs"
-    }
+@app.exception_handler(StarletteHTTPException)
+async def not_found_handler(request: Request, exc: StarletteHTTPException):
+  if exc.status_code == 404:
+    return JSONResponse(
+        status_code=404,
+        content={"detail": exc.detail or "Not found"},
+    )
+  return JSONResponse(
+      status_code=exc.status_code,
+      content={"detail": exc.detail},
+  )
 
+@app.exception_handler(Exception)
+async def global_error_handler(request: Request, exc: Exception):
+  if type(exc).__name__.endswith("NotFoundError"):
+    return JSONResponse(
+        status_code=404,
+        content={"detail": str(exc) or "Not found"},
+    )
+  logger.exception("Unhandled error on %s %s", request.method, request.url.path)
+  return JSONResponse(
+      status_code=500,
+      content={"detail": "Internal server error"},
+  )
 
-@app.get("/health")
-async def health_check():
-    return {"status": "healthy"}
+@app.get("/", tags=["system"])
+async def system():
+    return {"name": settings.app_name, "status": "ok"}
 
-
-# ---------------------------------------------------------------------------
-# Errors: data-rule errors from the repository become 400, storage errors 400.
-# ---------------------------------------------------------------------------
-@app.exception_handler(RepositoryError)
-async def repository_error(_: Request, err: RepositoryError):
-    return JSONResponse(status_code=400, content={"detail": str(err)})
-
-
-@app.exception_handler(StorageError)
-async def storage_error(_: Request, err: StorageError):
-    return JSONResponse(status_code=400, content={"detail": str(err)})
-
-
-# The frontend (frontend/api_client.py) calls these paths without a prefix.
-for module in (auth, courses, files, content, reviews, submissions, grading):
-    app.include_router(module.router)
+@app.get("/health", tags=["system"])
+async def health():
+    return {"status": "ok"}
