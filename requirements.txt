@@ -61,7 +61,7 @@ pymupdf==1.25.1
 # ======================
 # Frontend
 # ======================
-streamlit==1.41.1
+streamlit==1.48.1  # 1.41 needs protobuf<6, which breaks Gemini; newer ones need newer FastAPI
 streamlit-option-menu==0.4.0
 
 # ======================

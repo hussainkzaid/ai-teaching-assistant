@@ -85,6 +85,15 @@ source venv/bin/activate
 pip install -r requirements.txt
 ```
 
+### Windows: run everything with one double-click
+
+After you create `.env` (step 4), double-click `run_local.bat`. It makes `venv-win`, installs the packages,
+creates the database (SQLite by default) and the demo data, then opens two windows: the API on
+http://localhost:8000/docs and the frontend on http://localhost:8501. Logs: `run-log.txt`, `api-log.txt`, `ui-log.txt`.
+
+- `check_keys.bat` checks that the Groq and Gemini keys in `.env` work.
+- `smoke_real.bat` runs the whole flow on the running API with the real model (upload, generate, submit, grade).
+
 ### 4. Environment Variables
 
 ```bash

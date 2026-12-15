@@ -37,9 +37,10 @@ async def save(course_id: int, file: UploadFile, user_id: int):
         raise FileValidationError("File is empty.")
     if len(content) > MAX_FILE_SIZE_BYTES:
         raise FileValidationError(f"File size exceeds the {settings.max_upload_mb} MB limit.")
-    course_dir = UPLOAD_DIR / f"course_{course_id}"
-    course_dir.mkdir(parents=True, exist_ok=True)
-    stored_path = course_dir / f"{uuid4().hex}_{original_name}"
+    # own folder per upload, so the stored file keeps its real name (ingest uses it as the source name)
+    file_dir = UPLOAD_DIR / f"course_{course_id}" / uuid4().hex
+    file_dir.mkdir(parents=True, exist_ok=True)
+    stored_path = file_dir / original_name
     stored_path.write_bytes(content)
     return await repository.add_file(course_id, user_id, original_name, str(stored_path),
                                      file.content_type, len(content))

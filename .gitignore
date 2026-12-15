@@ -147,3 +147,10 @@ temp/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# local run (run_local.bat)
+venv-win/
+app.db
+uploads/
+chroma_db/
+*-log.txt
