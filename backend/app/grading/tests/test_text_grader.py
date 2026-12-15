@@ -6,7 +6,7 @@ import unittest
 from dataclasses import dataclass
 from typing import Mapping, Sequence
 
-from backend.app.grading import (
+from app.grading import (
     RubricCriterion,
     TextGrader,
     TextGradeOutput,
