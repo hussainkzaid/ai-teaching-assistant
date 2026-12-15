@@ -16,14 +16,13 @@ class _StudentQueryFailure(Exception):
     """Internal, sanitized failure raised while executing a student query."""
 
     def __init__(self, status: CaseStatus, feedback: str) -> None:
-        """Store a public-safe status and feedback message."""
         super().__init__(feedback)
         self.status = status
         self.feedback = feedback
 
 
 class SQLiteSandbox:
-    """Run a single student query under read-only and resource limits."""
+    """Run one student query under read-only permissions and resource limits."""
 
     _ALLOWED_FUNCTIONS = frozenset(
         {
@@ -60,13 +59,13 @@ class SQLiteSandbox:
         max_result_rows: int = 1_000,
         progress_opcodes: int = 1_000,
     ) -> None:
-        """Configure execution bounds for each disposable database."""
-        if timeout_ms <= 0:
-            raise ValueError("timeout_ms must be greater than zero.")
-        if max_result_rows <= 0:
-            raise ValueError("max_result_rows must be greater than zero.")
-        if progress_opcodes <= 0:
-            raise ValueError("progress_opcodes must be greater than zero.")
+        for name, value in (
+            ("timeout_ms", timeout_ms),
+            ("max_result_rows", max_result_rows),
+            ("progress_opcodes", progress_opcodes),
+        ):
+            if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
+                raise ValueError(f"{name} must be a positive integer.")
 
         self._timeout_seconds = timeout_ms / 1_000
         self._max_result_rows = max_result_rows
@@ -77,7 +76,7 @@ class SQLiteSandbox:
         query: str,
         test_case: SQLTestCase,
     ) -> tuple[SQLiteRow, ...]:
-        """Execute a query against one trusted fixture and enforce limits."""
+        """Run a query against one fixture and enforce execution bounds."""
         connection = sqlite3.connect(":memory:")
         try:
             try:
@@ -118,7 +117,7 @@ class SQLiteSandbox:
         database_name: str | None,
         source: str | None,
     ) -> int:
-        """Allow read-only query operations and a small set of safe functions."""
+        """Allow SELECT/read operations and a small set of SQLite functions."""
         del database_name, source
 
         allowed_actions = {sqlite3.SQLITE_SELECT, sqlite3.SQLITE_READ}
@@ -147,7 +146,7 @@ class SQLiteSandbox:
         error: sqlite3.Error,
         deadline: float,
     ) -> _StudentQueryFailure:
-        """Translate SQLite errors into feedback that does not expose internals."""
+        """Translate SQLite errors to sanitized student-facing statuses."""
         message = str(error).lower()
         if "not authorized" in message or "authorization denied" in message:
             return _StudentQueryFailure(
