@@ -47,6 +47,7 @@ DIFFICULTIES = ("easy", "medium", "hard", "mixed")
 ASSESSMENT_STATUSES = ("draft", "approved", "published", "rejected")
 QUESTION_TYPES = ("mcq", "true_false", "short_answer", "essay", "sql")
 SUBMISSION_STATUSES = ("submitted", "graded", "released")
+PRESENTATION_STATUSES = ("draft", "approved", "rejected")
 GRADER_KINDS = ("ai_text", "ai_sql")
 
 
@@ -86,6 +87,7 @@ class Course(Base):
     members: Mapped[list[CourseMember]] = relationship(back_populates="course", cascade="all, delete-orphan")
     files: Mapped[list[CourseFile]] = relationship(back_populates="course", cascade="all, delete-orphan")
     assessments: Mapped[list[Assessment]] = relationship(back_populates="course", cascade="all, delete-orphan")
+    presentations: Mapped[list[Presentation]] = relationship(back_populates="course", cascade="all, delete-orphan")
 
 
 class CourseMember(Base):
@@ -264,6 +266,54 @@ class ApprovedGrade(Base):
     approved_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=_now())
 
     answer: Mapped[Answer] = relationship(back_populates="approved_grade")
+
+
+# ---------------------------------------------------------------------------
+# Lecture slides (presentation drafts for the doctor)
+# ---------------------------------------------------------------------------
+class Presentation(Base):
+    """AI-generated lecture slides for the doctor. Stays a draft until a doctor or TA approves it.
+    Not shown to students."""
+
+    __tablename__ = "presentations"
+    __table_args__ = (
+        CheckConstraint(_in("status", PRESENTATION_STATUSES), name="status"),
+        CheckConstraint("status <> 'approved' OR approved_by IS NOT NULL", name="approved_needs_approver"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    course_id: Mapped[int] = mapped_column(ForeignKey("courses.id", ondelete="CASCADE"), index=True)
+    created_by: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    title: Mapped[str] = mapped_column(String(200))
+    topic: Mapped[str] = mapped_column(String(200))
+    status: Mapped[str] = mapped_column(String(15), default="draft", server_default="draft", index=True)
+    generated_by_ai: Mapped[bool] = mapped_column(Boolean, default=True, server_default=true())
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=_now())
+    approved_by: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    approved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+    course: Mapped[Course] = relationship(back_populates="presentations")
+    slides: Mapped[list[Slide]] = relationship(
+        back_populates="presentation", cascade="all, delete-orphan", order_by="Slide.number"
+    )
+
+
+class Slide(Base):
+    __tablename__ = "slides"
+    __table_args__ = (
+        UniqueConstraint("presentation_id", "number", name="uq_slides_presentation_number"),
+        CheckConstraint("number >= 1", name="number_positive"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    presentation_id: Mapped[int] = mapped_column(ForeignKey("presentations.id", ondelete="CASCADE"), index=True)
+    number: Mapped[int] = mapped_column(Integer)
+    title: Mapped[str] = mapped_column(String(200))
+    bullets: Mapped[list[str]] = mapped_column(JSON)
+    speaker_notes: Mapped[str | None] = mapped_column(Text)
+    sources: Mapped[list[dict] | None] = mapped_column(JSON)  # [{"file_id": 3, "page": 12}, ...]
+
+    presentation: Mapped[Presentation] = relationship(back_populates="slides")
 
 
 # ---------------------------------------------------------------------------

@@ -30,8 +30,10 @@ from app.db.models import (
     Course,
     CourseFile,
     CourseMember,
+    Presentation,
     ProposedGrade,
     Question,
+    Slide,
     Submission,
     User,
 )
@@ -313,6 +315,94 @@ def _get_assessment_or_fail(db: Session, assessment_id: int) -> Assessment:
 
 
 # ---------------------------------------------------------------------------
+# Lecture slides
+# ---------------------------------------------------------------------------
+_SLIDE_FIELDS = ("title", "bullets", "speaker_notes", "sources")
+
+
+def _slide_from_dict(s: dict[str, Any], number: int) -> Slide:
+    if not s.get("title") or not s.get("bullets"):
+        raise RepositoryError(f"Slide {number} needs a title and bullets")
+    return Slide(number=number, **{k: s[k] for k in _SLIDE_FIELDS if k in s and s[k] is not None})
+
+
+def save_presentation_draft(
+    db: Session,
+    course_id: int,
+    created_by: int,
+    title: str,
+    topic: str,
+    slides: Iterable[dict[str, Any]],
+    generated_by_ai: bool = True,
+) -> Presentation:
+    """Save an AI slide draft (from Role 6's PresentationDraft). Each slide dict: title, bullets,
+    and optionally speaker_notes, sources. Slides are numbered in the order given."""
+    p = Presentation(course_id=course_id, created_by=created_by, title=title, topic=topic,
+                     generated_by_ai=generated_by_ai, status="draft")
+    for i, s in enumerate(slides, start=1):
+        p.slides.append(_slide_from_dict(s, i))
+    if not p.slides:
+        raise RepositoryError("A presentation needs at least one slide")
+    db.add(p)
+    db.flush()
+    log_action(db, created_by, "presentation.create_draft", "presentation", p.id, {"slides": len(p.slides)})
+    return p
+
+
+def get_presentation(db: Session, presentation_id: int) -> Presentation | None:
+    return db.scalar(
+        select(Presentation).where(Presentation.id == presentation_id).options(selectinload(Presentation.slides))
+    )
+
+
+def list_presentations(db: Session, course_id: int, status: str | None = None) -> Sequence[Presentation]:
+    stmt = select(Presentation).where(Presentation.course_id == course_id).order_by(Presentation.created_at.desc())
+    if status:
+        stmt = stmt.where(Presentation.status == status)
+    return db.scalars(stmt).all()
+
+
+def _get_presentation_or_fail(db: Session, presentation_id: int) -> Presentation:
+    p = get_presentation(db, presentation_id)
+    if p is None:
+        raise RepositoryError(f"Presentation {presentation_id} not found")
+    return p
+
+
+def update_presentation_slides(db: Session, presentation_id: int, actor_id: int, slides: Iterable[dict[str, Any]]) -> Presentation:
+    """Reviewer edits a draft: replaces all its slides."""
+    p = _get_presentation_or_fail(db, presentation_id)
+    if p.status != "draft":
+        raise RepositoryError(f"Only drafts can be edited (status is {p.status})")
+    p.slides.clear()
+    db.flush()
+    for i, s in enumerate(slides, start=1):
+        p.slides.append(_slide_from_dict(s, i))
+    if not p.slides:
+        raise RepositoryError("A presentation needs at least one slide")
+    log_action(db, actor_id, "presentation.edit", "presentation", p.id, {"slides": len(p.slides)})
+    return p
+
+
+def approve_presentation(db: Session, presentation_id: int, actor_id: int) -> Presentation:
+    p = _get_presentation_or_fail(db, presentation_id)
+    if p.status != "draft":
+        raise RepositoryError(f"Only drafts can be approved (status is {p.status})")
+    p.status, p.approved_by, p.approved_at = "approved", actor_id, _utcnow()
+    log_action(db, actor_id, "presentation.approve", "presentation", p.id)
+    return p
+
+
+def reject_presentation(db: Session, presentation_id: int, actor_id: int, reason: str | None = None) -> Presentation:
+    p = _get_presentation_or_fail(db, presentation_id)
+    if p.status != "draft":
+        raise RepositoryError(f"Only drafts can be rejected (status is {p.status})")
+    p.status = "rejected"
+    log_action(db, actor_id, "presentation.reject", "presentation", p.id, {"reason": reason} if reason else None)
+    return p
+
+
+# ---------------------------------------------------------------------------
 # Submissions
 # ---------------------------------------------------------------------------
 def submit_answers(db: Session, assessment_id: int, student_id: int, answers: dict[int, str]) -> Submission:
@@ -474,7 +564,7 @@ def get_student_result(db: Session, submission_id: int, student_id: int) -> dict
 
 
 def list_pending_reviews(db: Session, course_id: int) -> dict[str, list]:
-    """For the review screen: drafts waiting for approval, and answers with an AI grade but no approved grade."""
+    """For the review screen: quiz drafts and slide drafts waiting for approval, and answers with an AI grade but no approved grade."""
     drafts = list(list_assessments(db, course_id, status="draft"))
     answers = db.scalars(
         select(Answer)
@@ -485,4 +575,5 @@ def list_pending_reviews(db: Session, course_id: int) -> dict[str, list]:
         .where(~Answer.approved_grade.has())
         .options(selectinload(Answer.proposed_grades), selectinload(Answer.question))
     ).all()
-    return {"drafts": drafts, "grades": list(answers)}
+    presentations = list(list_presentations(db, course_id, status="draft"))
+    return {"drafts": drafts, "presentations": presentations, "grades": list(answers)}

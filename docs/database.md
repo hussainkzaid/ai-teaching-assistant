@@ -18,6 +18,8 @@ erDiagram
     answers ||--o{ proposed_grades : "AI suggests"
     answers ||--o| approved_grades : "human approves"
     users ||--o{ audit_log : "acts"
+    courses ||--o{ presentations : "has"
+    presentations ||--o{ slides : "contains"
 ```
 
 | Table | What it holds |
@@ -32,6 +34,8 @@ erDiagram
 | `answers` | The student's answer to each question |
 | `proposed_grades` | AI suggestions. Never shown to students |
 | `approved_grades` | The human-approved grade. The only grade a student sees, after release |
+| `presentations` | AI lecture-slide drafts for the doctor. `status`: `draft → approved`, or `rejected`. Not shown to students |
+| `slides` | Slides of a presentation: number, title, bullets, speaker notes, sources |
 | `audit_log` | Every approve / edit / reject / publish / release, with who and when |
 
 ## Rules the database enforces
@@ -54,6 +58,8 @@ the API layer saves it.
 | Save AI draft | `save_draft` |
 | Review a draft | `update_draft_questions`, `approve_assessment`, `reject_assessment` |
 | Publish | `publish_assessment` |
+| Save AI slide draft | `save_presentation_draft` |
+| Review slides | `update_presentation_slides`, `approve_presentation`, `reject_presentation` |
 | Student submits | `submit_answers` |
 | Save AI grade | `save_proposed_grade` |
 | Review screen | `list_pending_reviews` |

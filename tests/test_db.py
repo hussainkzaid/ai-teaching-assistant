@@ -147,3 +147,32 @@ def test_cannot_submit_to_draft(db, world):
     a = repo.save_draft(db, world["course"].id, world["doctor"].id, "quiz", "Q1", QUESTIONS)
     with pytest.raises(repo.RepositoryError):
         repo.submit_answers(db, a.id, world["student"].id, {a.questions[0].id: "x"})
+
+
+SLIDES = [
+    {"title": "What is a key?", "bullets": ["Primary key", "Foreign key"], "speaker_notes": "Intro", "sources": [{"file": "l1.pdf", "page": 3}]},
+    {"title": "Example", "bullets": ["users", "courses"]},
+]
+
+
+def test_presentation_draft_review_flow(db, world):
+    c, d, ta = world["course"], world["doctor"], world["ta"]
+    p = repo.save_presentation_draft(db, c.id, d.id, "Keys", "Primary and foreign keys", SLIDES)
+    assert p.status == "draft" and [s.number for s in p.slides] == [1, 2]
+    repo.update_presentation_slides(db, p.id, ta.id, SLIDES[:1])
+    db.flush()
+    db.refresh(p)
+    assert len(p.slides) == 1
+    assert [x.id for x in repo.list_pending_reviews(db, c.id)["presentations"]] == [p.id]
+    repo.approve_presentation(db, p.id, d.id)
+    with pytest.raises(repo.RepositoryError):
+        repo.update_presentation_slides(db, p.id, ta.id, SLIDES)
+    db.flush()
+    assert repo.list_pending_reviews(db, c.id)["presentations"] == []
+
+
+def test_db_blocks_approved_presentation_without_approver(db, world):
+    p = repo.save_presentation_draft(db, world["course"].id, world["doctor"].id, "Keys", "Keys", SLIDES)
+    p.status = "approved"
+    with pytest.raises(IntegrityError):
+        db.flush()

@@ -195,6 +195,45 @@ def upgrade() -> None:
     )
 
     op.create_table(
+        "presentations",
+        sa.Column("id", sa.Integer(), nullable=False),
+        sa.Column("course_id", sa.Integer(), sa.ForeignKey("courses.id", ondelete="CASCADE",
+                  name="fk_presentations_course_id_courses"), nullable=False),
+        sa.Column("created_by", sa.Integer(), sa.ForeignKey("users.id", ondelete="SET NULL",
+                  name="fk_presentations_created_by_users"), nullable=True),
+        sa.Column("title", sa.String(200), nullable=False),
+        sa.Column("topic", sa.String(200), nullable=False),
+        sa.Column("status", sa.String(15), nullable=False, server_default="draft"),
+        sa.Column("generated_by_ai", sa.Boolean(), nullable=False, server_default=sa.true()),
+        sa.Column("created_at", sa.DateTime(timezone=True), nullable=False, server_default=_now()),
+        sa.Column("approved_by", sa.Integer(), sa.ForeignKey("users.id", ondelete="SET NULL",
+                  name="fk_presentations_approved_by_users"), nullable=True),
+        sa.Column("approved_at", sa.DateTime(timezone=True), nullable=True),
+        sa.PrimaryKeyConstraint("id", name="pk_presentations"),
+        sa.CheckConstraint("status IN ('draft', 'approved', 'rejected')", name="ck_presentations_status"),
+        sa.CheckConstraint("status <> 'approved' OR approved_by IS NOT NULL",
+                           name="ck_presentations_approved_needs_approver"),
+    )
+    op.create_index("ix_presentations_course_id", "presentations", ["course_id"])
+    op.create_index("ix_presentations_status", "presentations", ["status"])
+
+    op.create_table(
+        "slides",
+        sa.Column("id", sa.Integer(), nullable=False),
+        sa.Column("presentation_id", sa.Integer(), sa.ForeignKey("presentations.id", ondelete="CASCADE",
+                  name="fk_slides_presentation_id_presentations"), nullable=False),
+        sa.Column("number", sa.Integer(), nullable=False),
+        sa.Column("title", sa.String(200), nullable=False),
+        sa.Column("bullets", sa.JSON(), nullable=False),
+        sa.Column("speaker_notes", sa.Text(), nullable=True),
+        sa.Column("sources", sa.JSON(), nullable=True),
+        sa.PrimaryKeyConstraint("id", name="pk_slides"),
+        sa.UniqueConstraint("presentation_id", "number", name="uq_slides_presentation_number"),
+        sa.CheckConstraint("number >= 1", name="ck_slides_number_positive"),
+    )
+    op.create_index("ix_slides_presentation_id", "slides", ["presentation_id"])
+
+    op.create_table(
         "audit_log",
         sa.Column("id", sa.Integer(), nullable=False),
         sa.Column("actor_id", sa.Integer(), sa.ForeignKey("users.id", ondelete="SET NULL",
@@ -215,6 +254,8 @@ def downgrade() -> None:
         "audit_log",
         "approved_grades",
         "proposed_grades",
+        "slides",
+        "presentations",
         "answers",
         "submissions",
         "questions",
