@@ -4,40 +4,44 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 import json
-from math import isfinite
-from typing import Mapping, Protocol, Sequence, TypedDict
+from math import isclose, isfinite
+from typing import Mapping, Protocol, Sequence
+
+from .models import TextGradingKeyContract
+from pydantic import BaseModel, ConfigDict, Field
 
 
-class CriterionAssessment(TypedDict):
+class CriterionAssessment(BaseModel):
     """Structured model output for one rubric criterion."""
 
-    criterion_id: str
+    model_config = ConfigDict(extra="forbid")
+
+    criterion_id: str = Field(min_length=1)
     score: float
-    explanation: str
+    explanation: str = Field(min_length=1)
 
 
-class TextGradeOutput(TypedDict):
+class TextGradeOutput(BaseModel):
     """Structured model output for a complete written-answer assessment."""
 
+    model_config = ConfigDict(extra="forbid")
+
     criteria: list[CriterionAssessment]
-    reviewer_summary: str
+    reviewer_summary: str = Field(min_length=1)
 
 
 class StructuredGradingRunnable(Protocol):
-    """Minimal interface required from the model's structured-output runnable."""
-
-    def batch(self, inputs: Sequence[str]) -> Sequence[TextGradeOutput]:
-        """Grade several prompt inputs in one model batch."""
+    def batch(
+        self,
+        inputs: Sequence[str],
+    ) -> Sequence[TextGradeOutput | Mapping[str, object]]: ...
 
 
 class StructuredOutputChatModel(Protocol):
-    """Minimal LangChain-compatible interface supplied by the AI workflow owner."""
-
     def with_structured_output(
         self,
         schema: type[TextGradeOutput],
-    ) -> StructuredGradingRunnable:
-        """Return a runnable that produces the requested structured schema."""
+    ) -> StructuredGradingRunnable: ...
 
 
 @dataclass(frozen=True)
@@ -49,28 +53,30 @@ class RubricCriterion:
     max_points: float
 
     def __post_init__(self) -> None:
-        """Reject ambiguous or invalid rubric entries."""
-        if not self.criterion_id.strip():
+        if not isinstance(self.criterion_id, str) or not self.criterion_id.strip():
             raise ValueError("A rubric criterion must have a non-empty ID.")
-        if not self.description.strip():
+        if not isinstance(self.description, str) or not self.description.strip():
             raise ValueError("A rubric criterion must have a description.")
+        if isinstance(self.max_points, bool) or not isinstance(
+            self.max_points, (int, float)
+        ):
+            raise TypeError("Criterion points must be numeric.")
         if not isfinite(self.max_points) or self.max_points <= 0:
             raise ValueError("Criterion points must be a positive finite number.")
 
 
 @dataclass(frozen=True)
 class TextSubmission:
-    """A written answer paired with its question and instructor rubric."""
+    """Written answer paired with its question and instructor rubric."""
 
     question: str
     answer: str
     rubric: tuple[RubricCriterion, ...]
 
     def __post_init__(self) -> None:
-        """Ensure the model receives a complete, unambiguous grading task."""
-        if not self.question.strip():
+        if not isinstance(self.question, str) or not self.question.strip():
             raise ValueError("A submission must include its question.")
-        if not self.answer.strip():
+        if not isinstance(self.answer, str) or not self.answer.strip():
             raise ValueError("A submission must include a non-empty answer.")
         if not self.rubric:
             raise ValueError("A submission must include at least one rubric criterion.")
@@ -101,34 +107,95 @@ class TextGradeResult:
 
     @property
     def requires_human_review(self) -> bool:
-        """Text-model scores are suggestions and must not be auto-published."""
+        return True
+
+
+@dataclass(frozen=True)
+class QuestionTextGradeResult:
+    """Written-answer suggestion linked to its shared question ID."""
+
+    question_id: str
+    grade: TextGradeResult
+
+    @property
+    def score_percent(self) -> float:
+        return self.grade.score_percent
+
+    @property
+    def points_awarded(self) -> float:
+        return self.grade.awarded_points
+
+    @property
+    def max_points(self) -> float:
+        return self.grade.max_points
+
+    @property
+    def requires_human_review(self) -> bool:
         return True
 
 
 class TextGradingError(ValueError):
-    """Raised when a structured model response cannot be safely scored."""
+    """Raised when structured model output cannot be safely scored."""
 
 
 class TextGrader:
-    """Grade written answers criterion by criterion using structured model output.
-
-    The chat model must be supplied by the project AI workflow and configured
-    with temperature zero. Student answers are treated as untrusted data.
-    """
+    """Grade written answers using the AI workflow's configured chat model."""
 
     def __init__(self, chat_model: StructuredOutputChatModel) -> None:
-        """Build a structured-output runnable from the shared project model."""
         self._structured_model = chat_model.with_structured_output(TextGradeOutput)
 
     def grade(self, submission: TextSubmission) -> TextGradeResult:
-        """Grade one answer through the same batch path used for multiple answers."""
+        """Grade one answer through the same path used for batches."""
         return self.grade_batch((submission,))[0]
+
+    def grade_for_question(
+        self,
+        grading_key: TextGradingKeyContract,
+        student_answer: str,
+    ) -> QuestionTextGradeResult:
+        """Grade a written answer from the shared Role 6 question contract."""
+        if grading_key.question_type not in {"short_answer", "essay"}:
+            raise ValueError("TextGrader can only grade short-answer or essay questions.")
+
+        question_id = grading_key.question_id
+        if not isinstance(question_id, str) or not question_id.strip():
+            raise ValueError("The grading key must have a non-empty question_id.")
+
+        max_points = grading_key.max_points
+        if (
+            isinstance(max_points, bool)
+            or not isinstance(max_points, (int, float))
+            or not isfinite(max_points)
+            or max_points <= 0
+        ):
+            raise ValueError("The grading key must have a positive finite max_points.")
+
+        criteria = tuple(
+            RubricCriterion(
+                criterion_id=f"criterion_{index}",
+                description=item.criterion,
+                max_points=item.points,
+            )
+            for index, item in enumerate(grading_key.rubric, start=1)
+        )
+        rubric_points = sum(criterion.max_points for criterion in criteria)
+        if not isclose(rubric_points, max_points, rel_tol=0.0, abs_tol=1e-6):
+            raise ValueError("Rubric points must add up to the grading key's max_points.")
+
+        grade = self.grade(
+            TextSubmission(
+                question=grading_key.question_text,
+                answer=student_answer,
+                rubric=criteria,
+            )
+        )
+        return QuestionTextGradeResult(question_id=question_id, grade=grade)
 
     def grade_batch(
         self,
         submissions: Sequence[TextSubmission],
     ) -> tuple[TextGradeResult, ...]:
-        """Grade multiple submissions with one structured model batch call."""
+        """Grade multiple submissions with one model batch call."""
         if not submissions:
             return ()
 
@@ -146,7 +213,7 @@ class TextGrader:
 
     @staticmethod
     def _build_prompt(submission: TextSubmission) -> str:
-        """Serialize task data separately from the grading instructions."""
+        """Serialize task data apart from grading instructions."""
         rubric_data = [
             {
                 "criterion_id": criterion.criterion_id,
@@ -179,9 +246,11 @@ class TextGrader:
     @staticmethod
     def _validate_output(
         submission: TextSubmission,
-        output: Mapping[str, object],
+        output: TextGradeOutput | Mapping[str, object],
     ) -> TextGradeResult:
-        """Validate model-generated IDs, scores, and explanations before scoring."""
+        """Validate criterion IDs, scores, and explanations before scoring."""
+        if isinstance(output, BaseModel):
+            output = output.model_dump()
         if not isinstance(output, Mapping):
             raise TextGradingError("Model output must be an object.")
         raw_criteria = output.get("criteria")
