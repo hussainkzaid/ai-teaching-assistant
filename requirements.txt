@@ -19,7 +19,7 @@ langchain-text-splitters>=0.3.4,<0.4
 # ======================
 # LLM Providers
 # ======================
-groq==0.15.0
+groq>=0.30.0
 google-generativeai==0.8.3
 openai==1.59.3
 langchain-groq>=0.3.8,<0.4  # 0.3.8+: Groq JSON-schema structured output
