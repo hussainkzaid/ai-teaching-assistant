@@ -224,7 +224,8 @@ PAGES = ["pages/1_Dashboard.py", "pages/2_Upload_Files.py", "pages/3_Create_Cont
 ALLOWED = {"pages/1_Dashboard.py": "doctor ta student", "pages/2_Upload_Files.py": "doctor ta",
            "pages/3_Create_Content.py": "doctor ta", "pages/4_Review.py": "doctor ta",
            "pages/5_Student_Tasks.py": "student", "pages/6_Grade_Submissions.py": "doctor ta"}
-DENIED = "الصفحة دي مش متاحة لحسابك."
+from ui import TEXT  # noqa: E402
+DENIED = TEXT["ar"]["unauthorized"]  # the page guard's message (Arabic is the default language)
 
 
 def run_page(path, api, state=None):
@@ -257,7 +258,7 @@ step("router app.py as doctor", run_page, "app.py", doc)
 # a few clicks on the pages that act on data
 def click_review():
     at = run_page("pages/4_Review.py", doc)
-    btns = [b for b in at.button]
+    btns = [b for b in at.main.button]  # main area only: the sidebar has the language and logout buttons
     if btns:
         btns[0].click().run()
         if at.exception:
@@ -277,8 +278,8 @@ if quiz:
 
 def click_grade():
     at = run_page("pages/6_Grade_Submissions.py", doc)
-    if at.button:
-        at.button[0].click().run()
+    if at.main.button:
+        at.main.button[0].click().run()
         if at.exception:
             raise AssertionError(str(at.exception[0].message))
 
@@ -291,7 +292,8 @@ def login_page():
     at.run()
     at.text_input[0].input("student1@demo-uni.edu")
     at.text_input[1].input(PW)
-    (at.button[0] if at.button else at.get("form_submit_button")[0]).click().run()
+    submit = at.get("form_submit_button")  # the first plain button is the language switch
+    (submit[0] if submit else at.button[-1]).click().run()
     if at.exception:
         raise AssertionError(str(at.exception[0].message))
     assert "api" in at.session_state, "login did not set the session"
