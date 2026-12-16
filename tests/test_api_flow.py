@@ -45,6 +45,8 @@ def client(tmp_path, monkeypatch):
     monkeypatch.setattr(settings, "TEACHER_INVITE_CODE", "teach")
     import app.services.file as file_service
     monkeypatch.setattr(file_service, "UPLOAD_DIR", tmp_path / "uploads")
+    # never touch the real vector store: deleting test file 1 of course 1 used to wipe the real course's chunks
+    monkeypatch.setattr(settings, "CHROMA_PERSIST_DIRECTORY", str(tmp_path / "chroma"))
 
     real = wf._run_task_sync
 

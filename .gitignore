@@ -154,3 +154,8 @@ app.db
 uploads/
 chroma_db/
 *-log.txt
+
+# course files (downloaded by load_materials.bat; the books are not ours to publish)
+course_materials/
+# Role 5 ready-made Chroma from the team Drive (get_drive_chroma.bat)
+chroma_from_drive/

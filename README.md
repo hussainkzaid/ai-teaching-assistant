@@ -94,6 +94,19 @@ http://localhost:8000/docs and the frontend on http://localhost:8501. Logs: `run
 - `check_keys.bat` checks that the Groq and Gemini keys in `.env` work.
 - `smoke_real.bat` runs the whole flow on the running API with the real model (upload, generate, submit, grade).
 
+### Course data (DB101)
+
+The course files and their search index are **not** in git (`course_materials/`, `chroma_db/`, `uploads/`,
+`app.db` are ignored). With the servers running, double-click `setup_course_data.bat` once. It downloads
+Role 5's 18 course files and ready-made Chroma from the team Drive, adds the files to the course and copies
+the embeddings into the app's search, so no Gemini quota is used (the free tier allows 100 embedding
+requests a minute). Afterwards the course has 18 ready files and about 1046 chunks.
+
+- Do not copy someone's `chroma_db/` folder by hand: its chunks are tied to the file ids in *their* `app.db`.
+- `reindex.bat` indexes again only the files that have no chunks (`python scripts/reindex.py --all` for every file).
+- `check_all.bat` runs the unit tests, then `full_check.bat` (every API step and every page for every role,
+  with the real model). Results: `test-log.txt`, `check-log.txt`.
+
 ### 4. Environment Variables
 
 ```bash

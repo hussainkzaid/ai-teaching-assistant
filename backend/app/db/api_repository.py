@@ -260,6 +260,18 @@ def _question_rows(questions: list[dict], dataset_id: int | None) -> list[dict]:
     return rows
 
 
+def _sources(raw) -> list[dict]:
+    """Every source as {source_id, file_name, page, snippet}. Older rows (seed data) used {file, page}."""
+    out = []
+    for i, src in enumerate(raw or [], start=1):
+        if not isinstance(src, dict):
+            continue
+        out.append({"source_id": src.get("source_id") or f"S{i}",
+                    "file_name": src.get("file_name") or src.get("file"),
+                    "page": src.get("page"), "snippet": src.get("snippet")})
+    return out
+
+
 def _body(db: Session, a: Assessment) -> dict:
     meta = a.meta or {}
     setups: dict[int, str | None] = {}
@@ -272,13 +284,14 @@ def _body(db: Session, a: Assessment) -> dict:
             "id": str(q.id), "question_text": q.prompt, "question_type": q.qtype,
             "options": q.choices or [], "model_answer": q.answer_key, "rubric": q.rubric or [],
             "sql_setup": setups.get(q.sql_dataset_id) if q.sql_dataset_id else None,
-            "sources": q.sources or [], "difficulty": q.difficulty, "points": float(q.max_score),
+            "sources": _sources(q.sources), "difficulty": q.difficulty, "points": float(q.max_score),
         })
     return {
         "status": "draft", "course_id": str(a.course_id), "title": a.title, "content_type": a.kind,
         "topic": a.topic or "", "difficulty": a.difficulty,
         "requested_questions": meta.get("requested_questions", len(questions)),
-        "questions": questions, "warnings": meta.get("warnings", []),
+        "questions": questions, "total_points": sum(q["points"] for q in questions),
+        "warnings": meta.get("warnings", []),
         "generated_at": meta.get("generated_at") or (a.created_at.isoformat() if a.created_at else None),
         "request": meta.get("request"),
     }
@@ -406,7 +419,7 @@ def _presentation(p: Presentation | None) -> NS | None:
         return None
     meta = p.meta or {}
     slides = [{"id": str(s.id), "number": s.number, "title": s.title, "bullets": s.bullets,
-               "speaker_notes": s.speaker_notes or "", "sources": s.sources or []}
+               "speaker_notes": s.speaker_notes or "", "sources": _sources(s.sources)}
               for s in sorted(p.slides, key=lambda x: x.number)]
     body = {"status": "draft", "course_id": str(p.course_id), "title": p.title, "topic": p.topic,
             "requested_slides": meta.get("requested_slides", len(slides)), "slides": slides,
