@@ -191,7 +191,7 @@ def ingest_file(
 def delete_file_chunks(course_id: str | int, file_id: str | int) -> int:
     """Remove every chunk of one file from its course collection. Returns how many were removed.
 
-    Called by the backend when a doctor/TA deletes a course file. No embeddings are needed to delete
+    Called by the backend when a doctor/TA deletes a course file. No embeddings are needed to delete.
     """
     clean_course_id = str(course_id).strip()
     clean_file_id = str(file_id).strip()
