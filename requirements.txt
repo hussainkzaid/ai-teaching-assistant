@@ -29,7 +29,6 @@ langchain-openai>=0.2.14,<0.4
 # Vector DB & Embeddings
 # ======================
 chromadb>=0.5.23,<2  # Python 3.13 needs chromadb 1.x
-sentence-transformers==3.3.1
 langchain-chroma>=0.1.4,<0.3
 langchain-google-genai>=2.0.8,<3
 
@@ -55,7 +54,6 @@ bcrypt==4.2.1
 pypdf==5.1.0
 python-docx==1.1.2
 python-pptx==1.0.2
-unstructured==0.16.11
 pymupdf==1.25.1
 
 # ======================
