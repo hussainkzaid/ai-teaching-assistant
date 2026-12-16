@@ -155,6 +155,9 @@ USE_MOCK=0 API_BASE_URL=http://localhost:8000 streamlit run frontend/app.py
 
 # Windows (PowerShell)
 $env:USE_MOCK="0"; $env:API_BASE_URL="http://localhost:8000"; streamlit run frontend/app.py
+
+# Windows (Command Prompt / cmd)
+set USE_MOCK=0&& set API_BASE_URL=http://localhost:8000&& streamlit run frontend/app.py
 ```
 
 ### 8. Tests
