@@ -249,7 +249,31 @@ def _fix_type_specific(q: GeneratedQuestion, req: ContentRequest) -> Optional[st
             return "sql model_answer must be ONE read-only SELECT statement"
         q.model_answer = query
         q.sql_setup = req.sql_schema_ddl  # the grader's sandbox is the source of truth
+        error = _sql_error(query, req.sql_schema_ddl)
+        if error:
+            # the books in CONTEXT use their own tables (Employees, ...); only the course's tables exist
+            return f"sql model_answer does not run on the course tables ({error}); use ONLY the tables in rule 10"
     return None
+
+
+def _sql_error(query: str, ddl: Optional[str]) -> Optional[str]:
+    """Run the query on empty copies of the course tables. Returns the error text, or None if it runs."""
+    if not ddl:
+        return None
+    import sqlite3
+
+    con = sqlite3.connect(":memory:")
+    try:
+        try:
+            con.executescript(ddl)
+        except sqlite3.Error:
+            return None  # cannot rebuild the tables here; the approve step still checks on the real dataset
+        con.execute(query).fetchall()
+        return None
+    except sqlite3.Error as err:
+        return str(err)
+    finally:
+        con.close()
 
 
 def _check_and_build(
